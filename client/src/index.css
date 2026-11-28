@@ -2094,6 +2094,18 @@ html.light .filament-hex-field small { color:#9e315f; }
 .filament-form-grid > * { min-width:0; }
 .filament-form-grid .budget-field > input,
 .filament-form-grid .budget-field > select { min-width:0; }
+.filament-add-card .filament-card-heading { margin-bottom:0; }
+.filament-add-card .filament-card-heading h3 { flex:1; min-width:0; }
+.filament-add-toggle { display:flex; align-items:center; gap:11px; width:100%; padding:0; color:inherit; border:0; background:transparent; font:inherit; text-align:left; cursor:pointer; }
+.app-shell .filament-add-toggle,
+.app-shell .filament-add-toggle > span { font-size:18px !important; }
+.filament-add-toggle > span:nth-of-type(2) { flex:1; }
+.filament-add-toggle:focus-visible { outline:2px solid #12d7ed; outline-offset:4px; border-radius:8px; }
+.filament-add-chevron { flex:0 0 auto; color:#bda9c8; transition:transform .18s cubic-bezier(.23,1,.32,1); }
+.filament-add-toggle[data-state="open"] .filament-add-chevron { transform:rotate(180deg); }
+.filament-add-content { padding-top:1px; }
+.filament-add-content[data-state="closed"] { display:none; }
+html.light .filament-add-chevron { color:#786887; }
 .filament-collection { margin-top:15px; padding:17px; border:1px solid #3b2052; border-radius:17px; background:#211038; box-shadow:0 8px 24px rgba(0,0,0,.16); }
 .filament-collection-heading { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:14px; }
 .filament-collection-heading h3 { margin:0; color:#f2e6fa; font-size:16px; }
@@ -2103,12 +2115,10 @@ html.light .filament-hex-field small { color:#9e315f; }
 .filament-filter-clear { min-height:32px; padding:0 10px; color:#d8c1e2; border:1px solid #573067; border-radius:8px; background:#2b123f; font-size:12px; font-weight:700; }
 .filament-filter-clear:hover:not(:disabled) { border-color:#b468ff; color:#fff; }
 .filament-filter-clear:disabled { cursor:not-allowed; opacity:.42; }
-.filament-filter-toolbar { display:grid; grid-template-columns:minmax(130px,1.2fr) minmax(120px,.95fr) minmax(110px,.9fr) minmax(125px,1fr) minmax(190px,1.5fr) minmax(145px,1.15fr); align-items:end; gap:9px; padding:12px; border:1px solid #3d2452; border-radius:12px; background:#2a143e; }
+.filament-filter-toolbar { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); align-items:end; gap:9px; padding:12px; border:1px solid #3d2452; border-radius:12px; background:#2a143e; }
 .filament-filter-field { display:grid; min-width:0; gap:5px; color:#bda9c8; font-size:11px; font-weight:700; }
 .filament-filter-field select { width:100%; min-width:0; height:37px; padding:0 9px; color:#f4eafe; border:1px solid #573067; border-radius:8px; outline:0; background:#29123f; font-size:12px; }
 .filament-filter-field select:focus { border-color:#12d7ed; box-shadow:0 0 0 2px rgba(18,215,237,.13); }
-.filament-group-toggle { display:flex; align-items:center; gap:8px; min-width:0; min-height:37px; padding:5px 8px; color:#d6c2e0; border:1px solid #573067; border-radius:8px; background:#29123f; font-size:11px; font-weight:700; line-height:1.25; }
-.filament-group-toggle input { width:16px; height:16px; min-height:16px !important; flex:0 0 16px; margin:0; accent-color:#b468ff; }
 .filament-stock-grid { margin-top:13px; }
 .filament-tone-group { margin-top:15px; }
 .filament-tone-heading { display:flex; align-items:center; gap:8px; padding-bottom:7px; border-bottom:1px solid #3d2452; }
@@ -2121,12 +2131,10 @@ html.light .filament-collection-heading h3 { color:#342542; }
 html.light .filament-collection-heading p,
 html.light .filament-collection-actions > span,
 html.light .filament-filter-field,
-html.light .filament-group-toggle,
 html.light .filament-tone-heading span,
 html.light .filament-filter-empty { color:#685578; }
 html.light .filament-filter-toolbar { border-color:#e5dbea; background:#faf7fc; }
-html.light .filament-filter-field select,
-html.light .filament-group-toggle { color:#342542; border-color:#d9c8e4; background:#fff; }
+html.light .filament-filter-field select { color:#342542; border-color:#d9c8e4; background:#fff; }
 html.light .filament-filter-clear { color:#685578; border-color:#d9c8e4; background:#fff; }
 html.light .filament-tone-heading { border-bottom-color:#e5dbea; }
 html.light .filament-tone-heading h4 { color:#49345a; }
@@ -2140,7 +2148,6 @@ html.light .filament-filter-empty { border-color:#cbb8d7; }
   .filament-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .filament-form-grid > .filament-primary-button { grid-column:1 / -1; }
   .filament-filter-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .filament-group-toggle { grid-column:1 / -1; }
   .filament-collection { padding:13px; }
 }
 @media (max-width:480px) {
@@ -2152,9 +2159,9 @@ html.light .filament-filter-empty { border-color:#cbb8d7; }
 @media (max-width:360px) {
   .filament-form-grid,
   .filament-filter-toolbar { grid-template-columns:minmax(0,1fr); }
-  .filament-form-grid > .filament-primary-button,
-  .filament-group-toggle { grid-column:1; }
+  .filament-form-grid > .filament-primary-button { grid-column:1; }
 }
+@media (prefers-reduced-motion:reduce) { .filament-add-chevron { transition:none; } }
 
 /* Debit spool selector: exact filament-color edges, including the option list. */
 .debit-spool-select {

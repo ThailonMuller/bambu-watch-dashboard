@@ -1,5 +1,6 @@
 import RequiredFilamentColor from "@/components/RequiredFilamentColor";
 import FilamentSpoolSelect from "@/components/FilamentSpoolSelect";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -10,6 +11,7 @@ import {
   Calculator,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   CircleHelp,
   Copy,
@@ -401,6 +403,7 @@ function FilamentsView() {
   const [editingHistory, setEditingHistory] = useState({ piece: "", grams: "", filamentId: "", status: "approved" as FilamentHistoryEntry["status"] });
   const [newFilament, setNewFilament] = useState({ name: "", material: "PLA", manufacturer: "", color: "", grams: "", lowThreshold: "200" });
   const [filamentColorError, setFilamentColorError] = useState(false);
+  const [isFilamentFormOpen, setIsFilamentFormOpen] = useState(false);
   const [newDebit, setNewDebit] = useState({ piece: "", grams: "", color: "", filamentId: "" });
   const [debitColorError, setDebitColorError] = useState("");
   const [filamentFilters, setFilamentFilters] = useState<FilamentStockFilters>(defaultFilamentStockFilters);
@@ -508,8 +511,10 @@ function FilamentsView() {
 
   return <div className="filaments-view">
     <div className="section-heading"><div><p className="eyebrow">MATERIAIS</p><h2>Consumo de filamentos</h2><p>Controle seu estoque em gramas e confirme os débitos gerados pelas impressões.</p></div><div className="budget-safe-note"><LockKeyhole size={16} /> controle local</div></div>
+    <Collapsible open={isFilamentFormOpen} onOpenChange={setIsFilamentFormOpen} asChild>
     <section className="filament-add-card">
-      <div className="filament-card-heading"><div className="settings-symbol purple"><Plus size={19} /></div><h3>Adicionar filamento</h3></div>
+      <div className="filament-card-heading"><h3><CollapsibleTrigger asChild><button type="button" className="filament-add-toggle" aria-label="Adicionar filamento"><span className="settings-symbol purple"><Plus size={19} /></span><span>Adicionar filamento</span><ChevronDown size={19} className="filament-add-chevron" aria-hidden="true" /></button></CollapsibleTrigger></h3></div>
+      <CollapsibleContent forceMount className="filament-add-content">
       <p className="filament-card-heading-description">Cadastre uma bobina, a quantidade disponível e o limite para aviso.</p>
       <div className="filament-form-grid">
         <label className="budget-field"><span>Nome do filamento</span><input className="budget-text-input" value={newFilament.name} onChange={(event) => setNewFilament((current) => ({ ...current, name: event.target.value }))} placeholder="Ex.: PLA Silk Violeta" /></label>
@@ -520,7 +525,9 @@ function FilamentsView() {
         <div className="budget-field color-field"><span>Cor da bobina *</span><RequiredFilamentColor value={newFilament.color} invalid={filamentColorError} onChange={(color) => { setNewFilament((current) => ({ ...current, color })); setFilamentColorError(false); }} /></div>
         <button className="filament-primary-button" onClick={addFilament}><Plus size={16} /> Adicionar ao estoque</button>
       </div>
+      </CollapsibleContent>
     </section>
+    </Collapsible>
     <section className="filament-collection" aria-label="Bobinas de filamento">
       <div className="filament-collection-heading">
         <div><h3>Bobinas de filamento</h3><p>Ordene por nome ou cor e filtre por tipo, peso e fabricante.</p></div>
@@ -531,8 +538,8 @@ function FilamentsView() {
         <label className="filament-filter-field"><span>Cor</span><select aria-label="Ordenar por cor" title="Ordem de matiz: crescente ou decrescente, incluindo os tons neutros por luminosidade" value={filamentFilters.color} onChange={(event) => { const color = event.target.value as FilamentSortDirection; setFilamentFilters((current) => ({ ...current, color, name: color === "all" ? current.name : "all" })); }}><option value="all">Todos</option><option value="asc">Crescente</option><option value="desc">Decrescente</option></select></label>
         <label className="filament-filter-field"><span>Tipo</span><select aria-label="Filtrar por tipo" value={filamentFilters.material} onChange={(event) => setFilamentFilters((current) => ({ ...current, material: event.target.value }))}><option value="all">Todos</option>{filamentMaterials.map(material => <option value={material} key={material}>{material}</option>)}</select></label>
         <label className="filament-filter-field"><span>Peso</span><select aria-label="Filtrar por peso" value={filamentFilters.weight} onChange={(event) => setFilamentFilters((current) => ({ ...current, weight: event.target.value as FilamentWeightFilter }))}><option value="all">Todos</option><option value="under250">Abaixo de 250 g</option><option value="250to499">250–499 g</option><option value="500to999">500–999 g</option><option value="1000plus">1.000 g ou mais</option></select></label>
-        <label className="filament-group-toggle"><input type="checkbox" checked={groupByColorTone} onChange={(event) => setGroupByColorTone(event.target.checked)} /><span>Agrupar por tons da mesma cor</span></label>
         <label className="filament-filter-field"><span>Fabricante</span><select aria-label="Filtrar por fabricante" value={filamentFilters.manufacturer} onChange={(event) => setFilamentFilters((current) => ({ ...current, manufacturer: event.target.value }))}><option value="all">Todos</option>{hasFilamentsWithoutManufacturer && <option value="__none__">Sem fabricante</option>}{filamentManufacturers.map(manufacturer => <option value={manufacturer} key={manufacturer}>{manufacturer}</option>)}</select></label>
+        <label className="filament-filter-field"><span>Agrupar por tons</span><select aria-label="Agrupar por tons" value={groupByColorTone ? "tones" : "all"} onChange={(event) => setGroupByColorTone(event.target.value === "tones")}><option value="all">Todos</option><option value="tones">Por tons</option></select></label>
       </div>
       {filteredFilaments.length === 0 ? <div className="filament-filter-empty" role="status">Nenhuma bobina corresponde aos filtros selecionados.</div> : groupByColorTone ? toneGroups.map(([tone, items]) => <section className="filament-tone-group" key={tone}><div className="filament-tone-heading"><h4>{tone}</h4><span>{items.length} {items.length === 1 ? "bobina" : "bobinas"}</span></div><div className="filament-stock-grid">{items.map(renderFilamentCard)}</div></section>) : <div className="filament-stock-grid">{filteredFilaments.map(renderFilamentCard)}</div>}
     </section>

@@ -60,7 +60,7 @@ describe("filament spool cards", () => {
       'aria-label="Filtrar por tipo"',
       'aria-label="Filtrar por peso"',
       'aria-label="Filtrar por fabricante"',
-      "Agrupar por tons da mesma cor",
+      'aria-label="Agrupar por tons"',
     ]) expect(home).toContain(label);
     expect(home).toMatch(/const defaultFilamentStockFilters[\s\S]*name: "all"[\s\S]*color: "all"[\s\S]*material: "all"[\s\S]*weight: "all"[\s\S]*manufacturer: "all"/);
     expect(home).toContain("filamentFilters.name");
@@ -140,7 +140,11 @@ describe("filament spool cards", () => {
       "Débitos de filamentos",
       "Histórico de consumo",
     ]) {
-      expect(home).toContain(`<h3>${title}</h3>`);
+      if (title === "Adicionar filamento") {
+        expect(home).toContain('aria-label="Adicionar filamento"');
+      } else {
+        expect(home).toContain(`<h3>${title}</h3>`);
+      }
     }
     expect(stylesheet).toContain(
       ".filament-card-heading h3 { font-size:18px !important; line-height:1.2; }"
