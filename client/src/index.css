@@ -2252,6 +2252,19 @@ html.light .filament-hex-field small { color:#9e315f; }
 .filament-add-content { padding-top:1px; }
 .filament-add-content[data-state="closed"] { display:none; }
 html.light .filament-add-chevron { color:#786887; }
+.filament-filter-toggle { display:flex; align-items:center; gap:9px; width:100%; min-height:43px; margin-bottom:8px; padding:0 12px; color:#e4d4f0; border:1px solid #3d2452; border-radius:11px; background:#2a143e; font-size:13px; font-weight:750; text-align:left; cursor:pointer; }
+.filament-filter-toggle > span:first-of-type { flex:1; }
+.filament-filter-toggle:hover { border-color:#8455a5; }
+.filament-filter-toggle:focus-visible { outline:2px solid #12d7ed; outline-offset:3px; }
+.filament-filter-active-indicator { padding:3px 7px; color:#88edce; border:1px solid #28695c; border-radius:999px; background:#153a37; font-size:9px; font-weight:800; text-transform:uppercase; }
+.filament-filter-chevron { flex:0 0 auto; color:#bda9c8; transition:transform .18s cubic-bezier(.23,1,.32,1); }
+.filament-filter-toggle[data-state="open"] .filament-filter-chevron { transform:rotate(180deg); }
+.filament-filter-content { padding-top:1px; }
+.filament-filter-content[data-state="closed"] { display:none; }
+html.light .filament-filter-toggle { color:#49345a; border-color:#e5dbea; background:#faf7fc; }
+html.light .filament-filter-toggle:hover { border-color:#b98bda; }
+html.light .filament-filter-chevron { color:#786887; }
+html.light .filament-filter-active-indicator { color:#216d57; border-color:#b7ddcf; background:#e9f8f2; }
 .filament-collection { margin-top:15px; padding:17px; border:1px solid #3b2052; border-radius:17px; background:#211038; box-shadow:0 8px 24px rgba(0,0,0,.16); }
 .filament-collection-heading { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:14px; }
 .filament-collection-heading h3 { margin:0; color:#f2e6fa; font-size:16px; }
@@ -2307,7 +2320,7 @@ html.light .filament-filter-empty { border-color:#cbb8d7; }
   .filament-filter-toolbar { grid-template-columns:minmax(0,1fr); }
   .filament-form-grid > .filament-primary-button { grid-column:1; }
 }
-@media (prefers-reduced-motion:reduce) { .filament-add-chevron { transition:none; } }
+@media (prefers-reduced-motion:reduce) { .filament-add-chevron, .filament-filter-chevron { transition:none; } }
 
 /* Debit spool selector: exact filament-color edges, including the option list. */
 .debit-spool-select {

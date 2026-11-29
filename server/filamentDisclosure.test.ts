@@ -104,6 +104,33 @@ describe("filament add disclosure", () => {
     expect(trigger).toContain('aria-hidden="true"');
   });
 
+  it("starts the stock filters collapsed and keeps all controls inside an accessible Radix disclosure", () => {
+    expect(home).toMatch(
+      /const\s*\[\s*isFilamentFiltersOpen\s*,\s*setIsFilamentFiltersOpen\s*\]\s*=\s*useState\s*\(\s*false\s*\)/
+    );
+    const disclosureStart = home.indexOf(
+      '<Collapsible open={isFilamentFiltersOpen}'
+    );
+    const disclosureEnd = home.indexOf("</Collapsible>", disclosureStart);
+    const disclosure =
+      disclosureStart < 0 || disclosureEnd < 0
+        ? ""
+        : home.slice(disclosureStart, disclosureEnd + "</Collapsible>".length);
+    expect(disclosure).toContain("onOpenChange={setIsFilamentFiltersOpen}");
+    expect(disclosure).toContain("<CollapsibleTrigger asChild>");
+    expect(disclosure).toContain('aria-label="Filtros das bobinas"');
+    expect(disclosure).toContain("<span>Filtros</span>");
+    expect(disclosure).toContain("filtersAreActive &&");
+    expect(disclosure).toContain('className="filament-filter-active-indicator">Ativos</span>');
+    expect(disclosure).toContain(
+      '<CollapsibleContent forceMount className="filament-filter-content">'
+    );
+    expect(disclosure).toContain('className="filament-filter-toolbar"');
+    expect(stylesheet).toMatch(
+      /\.filament-filter-content\[data-state="closed"\]\s*\{[^}]*display\s*:\s*none/
+    );
+  });
+
   it("keeps the draft in component state and places the existing form inside the collapsible content", () => {
     const componentStart = home.indexOf("function FilamentsView()");
     const draftState = home.indexOf(
