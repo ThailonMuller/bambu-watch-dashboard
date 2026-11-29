@@ -462,6 +462,18 @@ function FilamentsView() {
   };
 
   const updateFilament = (id: number, patch: Partial<FilamentItem>) => setFilaments((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
+  const deleteFilament = (id: number) => {
+    const target = filaments.find((item) => item.id === id);
+    if (!target) return;
+    const linkedDebitIds = new Set(debits
+      .filter((debit) => debit.filamentId === id || (!debit.filamentId && debit.color.toLowerCase() === target.color.toLowerCase()))
+      .map((debit) => debit.id));
+    setFilaments((current) => current.filter((item) => item.id !== id));
+    setDebits((current) => current.filter((debit) => !linkedDebitIds.has(debit.id)));
+    setNewDebit((current) => current.filamentId === String(id) ? { piece: "", grams: "", color: "", filamentId: "" } : current);
+    setDebitColorError("");
+    toast.success("Bobina excluída", { description: "O histórico de consumo registrado foi preservado." });
+  };
   const addHistory = (debit: FilamentDebit, status: FilamentHistoryEntry["status"]) => {
     const linked = debit.filamentId
       ? filaments.find((item) => item.id === debit.filamentId)
@@ -501,6 +513,7 @@ function FilamentsView() {
       relatedDebits={debits.filter((debit) => debit.filamentId === item.id || (!debit.filamentId && debit.color.toLowerCase() === item.color.toLowerCase()))}
       relatedHistory={history.filter((entry) => entry.filamentId === item.id || (!entry.filamentId && entry.color.toLowerCase() === item.color.toLowerCase()))}
       onSave={updateFilament}
+      onDelete={deleteFilament}
       isEntering={animatingFilamentId === item.id}
     />
   );

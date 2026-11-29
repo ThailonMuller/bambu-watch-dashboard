@@ -37,6 +37,7 @@ function renderCard(grams: number) {
       relatedDebits: [],
       relatedHistory: [],
       onSave: () => undefined,
+      onDelete: () => undefined,
     })
   );
 }

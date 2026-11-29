@@ -14,7 +14,9 @@ describe("filament spool cards", () => {
     expect(card).toContain('aria-haspopup="dialog"');
     expect(card).toContain("aria-label={`Detalhes do filamento ${item.name}");
     expect(card).toContain("<Dialog open={open} onOpenChange={setOpen}>");
-    expect(card).toContain("<DialogTitle>Detalhes da bobina</DialogTitle>");
+    expect(card).toMatch(
+      /<DialogTitle>\{confirmingDelete \? "Confirmar exclusão" : "Detalhes da bobina"\}<\/DialogTitle>/
+    );
     expect(home).toContain("<FilamentSpoolCard");
   });
 

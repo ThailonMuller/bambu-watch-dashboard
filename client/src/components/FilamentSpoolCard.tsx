@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Check, History, Pencil } from "lucide-react";
+import { Check, History, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -53,6 +53,7 @@ type FilamentSpoolCardProps = {
   relatedDebits: FilamentDebit[];
   relatedHistory: FilamentHistoryEntry[];
   onSave: (id: number, patch: Partial<Filament>) => void;
+  onDelete: (id: number) => void;
   isEntering?: boolean;
 };
 
@@ -81,11 +82,13 @@ export default function FilamentSpoolCard({
   relatedDebits,
   relatedHistory,
   onSave,
+  onDelete,
   isEntering = false,
 }: FilamentSpoolCardProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<FilamentDraft>(() => draftFrom(item));
   const [colorError, setColorError] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const low = isLowStock(item.grams, item.lowThreshold);
   const approvedGrams = relatedHistory
     .filter(entry => entry.status === "approved")
@@ -93,6 +96,9 @@ export default function FilamentSpoolCard({
   const pendingGrams = relatedDebits
     .filter(entry => entry.status === "pending")
     .reduce((total, entry) => total + entry.grams, 0);
+  const relatedDebitRemovalCopy = relatedDebits.length === 1
+    ? "1 débito vinculado também será removido da lista atual. O histórico de consumo será preservado."
+    : `${relatedDebits.length} débitos vinculados também serão removidos da lista atual. O histórico de consumo será preservado.`;
   const cardStyle = {
     "--filament-color": item.color,
     "--filament-ink": filamentTextColor(item.color),
@@ -101,7 +107,14 @@ export default function FilamentSpoolCard({
   const showDetails = () => {
     setDraft(draftFrom(item));
     setColorError(false);
+    setConfirmingDelete(false);
     setOpen(true);
+  };
+
+  const confirmDelete = () => {
+    onDelete(item.id);
+    setConfirmingDelete(false);
+    setOpen(false);
   };
 
   const saveFilament = (event: FormEvent<HTMLFormElement>) => {
@@ -172,9 +185,11 @@ export default function FilamentSpoolCard({
 
       <DialogContent className="filament-detail-dialog">
         <DialogHeader className="filament-detail-header">
-          <DialogTitle>Detalhes da bobina</DialogTitle>
+          <DialogTitle>{confirmingDelete ? "Confirmar exclusão" : "Detalhes da bobina"}</DialogTitle>
           <DialogDescription>
-            Consulte as informações internas e edite os dados deste filamento.
+            {confirmingDelete
+              ? "Revise o que será removido antes de confirmar."
+              : "Consulte as informações internas e edite os dados deste filamento."}
           </DialogDescription>
         </DialogHeader>
 
@@ -219,7 +234,21 @@ export default function FilamentSpoolCard({
           </div>
         </div>
 
-        <form className="filament-detail-form" onSubmit={saveFilament}>
+        <section className="filament-delete-confirmation" role="group" aria-labelledby="filament-delete-confirmation-title" hidden={!confirmingDelete}>
+            <div className="filament-delete-confirmation-copy">
+              <span className="filament-delete-confirmation-icon" aria-hidden="true"><Trash2 size={17} /></span>
+              <div>
+                <strong id="filament-delete-confirmation-title">Excluir “{item.name}”?</strong>
+                <p>A bobina será removida do estoque. {relatedDebits.length > 0 ? relatedDebitRemovalCopy : "Nenhum débito está vinculado. O histórico de consumo será preservado."}</p>
+              </div>
+            </div>
+            <div className="filament-delete-confirmation-actions">
+              <button className="filament-detail-cancel" type="button" onClick={() => setConfirmingDelete(false)}>Voltar à edição</button>
+              <button className="filament-detail-delete-confirm" type="button" onClick={confirmDelete}><Trash2 size={14} /> Confirmar exclusão</button>
+            </div>
+        </section>
+
+        <form className="filament-detail-form" onSubmit={saveFilament} hidden={confirmingDelete}>
           <div className="filament-detail-fields">
             <label className="filament-detail-field filament-detail-field-wide">
               <span>Nome do filamento</span>
@@ -309,6 +338,13 @@ export default function FilamentSpoolCard({
           </div>
           <DialogFooter className="filament-detail-actions">
             <button
+              className="filament-detail-delete"
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+            >
+              <Trash2 size={14} /> Excluir bobina
+            </button>
+            <button
               className="filament-detail-cancel"
               type="button"
               onClick={() => setOpen(false)}
@@ -324,6 +360,7 @@ export default function FilamentSpoolCard({
         <section
           className="filament-detail-activity"
           aria-label="Movimentações vinculadas"
+          hidden={confirmingDelete}
         >
           <div className="filament-detail-activity-heading">
             <History size={15} />

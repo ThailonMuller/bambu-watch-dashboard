@@ -31,6 +31,7 @@ function renderCard(isEntering: boolean) {
       relatedDebits: [],
       relatedHistory: [],
       onSave: () => undefined,
+      onDelete: () => undefined,
       isEntering,
     })
   );

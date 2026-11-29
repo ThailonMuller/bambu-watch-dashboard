@@ -1831,6 +1831,7 @@ html.light .mobile-menu-toggle:hover { color:#7d28b5; border-color:#b98bda; back
 .filament-detail-actions {
   margin-top: 2px;
 }
+.filament-detail-delete,
 .filament-detail-cancel,
 .filament-detail-save {
   display: inline-flex;
@@ -1845,6 +1846,12 @@ html.light .mobile-menu-toggle:hover { color:#7d28b5; border-color:#b98bda; back
   font-weight: 750;
   cursor: pointer;
 }
+.filament-detail-delete {
+  margin-right: auto;
+  color: #ffd2dd;
+  border-color: #87415a;
+  background: #35152b;
+}
 .filament-detail-cancel {
   color: #d2c3db;
   border-color: #573b68;
@@ -1854,8 +1861,57 @@ html.light .mobile-menu-toggle:hover { color:#7d28b5; border-color:#b98bda; back
   color: #fff;
   background: linear-gradient(135deg, #00aabf, #7e1ae6 58%, #e000a7);
 }
+.filament-detail-delete:hover { border-color: #f185a7; background: #491b35; }
+.filament-delete-confirmation {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid rgba(241, 133, 167, .42);
+  border-radius: 11px;
+  background: #2c1530;
+}
+.filament-detail-form[hidden],
+.filament-detail-activity[hidden],
+.filament-delete-confirmation[hidden] { display: none !important; }
+.filament-delete-confirmation-copy {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.filament-delete-confirmation-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: #ff9ab4;
+  border: 1px solid rgba(241, 133, 167, .4);
+  border-radius: 9px;
+  background: rgba(241, 133, 167, .1);
+}
+.filament-delete-confirmation-copy strong { color: #ffe5ec; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.filament-delete-confirmation-copy p { margin: 5px 0 0; color: #c5afcd; font-size: 10px; line-height: 1.5; }
+.filament-delete-confirmation-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.filament-detail-delete-confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 37px;
+  padding: 0 12px;
+  color: #fff;
+  border: 1px solid #b34166;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #a72c55, #d34170);
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.filament-detail-delete:focus-visible,
 .filament-detail-cancel:focus-visible,
-.filament-detail-save:focus-visible {
+.filament-detail-save:focus-visible,
+.filament-detail-delete-confirm:focus-visible,
+.filament-delete-confirmation-actions button:focus-visible {
   outline: 2px solid #12d7ed;
   outline-offset: 2px;
 }
@@ -1942,6 +1998,12 @@ html.light .filament-detail-field select,
 html.light .filament-detail-cancel { color: #342542; border-color: #d9c8e4; background: #fff; }
 html.light .filament-detail-color-control code { color: #685578; }
 html.light .filament-detail-activity { border-top-color: #e5dbea; }
+html.light .filament-detail-delete { color: #8d294e; border-color: #e7bfd0; background: #fff2f6; }
+html.light .filament-detail-delete:hover { background: #ffe5ed; }
+html.light .filament-delete-confirmation { border-color: #e7bfd0; background: #fff8fa; }
+html.light .filament-delete-confirmation-icon { color: #9e315f; border-color: #e7bfd0; background: #fff0f5; }
+html.light .filament-delete-confirmation-copy strong { color: #67394b; }
+html.light .filament-delete-confirmation-copy p { color: #786887; }
 @media (max-width: 600px) {
   .filament-stock-grid { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 9px; }
   .filament-spool-card { min-height: 158px; }
@@ -1952,10 +2014,14 @@ html.light .filament-detail-activity { border-top-color: #e5dbea; }
   .filament-detail-activity-row { grid-template-columns: 8px minmax(0, 1fr); }
   .filament-detail-activity-row > span:last-child { grid-column: 2; }
   .filament-detail-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .filament-detail-delete { grid-column: 1 / -1; width: 100%; }
+  .filament-delete-confirmation-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filament-delete-confirmation-actions button { min-width: 0; padding: 0 8px; }
 }
 @media (max-width: 360px) {
   .filament-detail-fields { grid-template-columns: 1fr; }
   .filament-detail-field-wide { grid-column: auto; }
+  .filament-delete-confirmation-actions { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .filament-spool-card,
