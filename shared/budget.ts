@@ -1,6 +1,6 @@
 export const STORE_BUDGET_INPUT = {
-  productId: "1001",
-  productName: "Vaso orgânico v3",
+  productId: "",
+  productName: "",
   plateCosts: [0],
   packagingCost: 3.44,
   otherCosts: 0,
@@ -63,6 +63,20 @@ export type BudgetResult = {
   suggestedPrice: number;
   directProfit: number;
   shopeeProfit: number;
+};
+
+export const ZERO_BUDGET_RESULT: BudgetResult = {
+  materialCost: 0,
+  costWithOtherExpenses: 0,
+  lossCost: 0,
+  depreciationCost: 0,
+  maintenanceCost: 0,
+  operationalCost: 0,
+  priceBeforeShopee: 0,
+  shopeeFee: 0,
+  suggestedPrice: 0,
+  directProfit: 0,
+  shopeeProfit: 0,
 };
 
 export function isValidProductId(value: string) {

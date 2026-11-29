@@ -38,9 +38,9 @@ describe("budget calculator", () => {
     expect(first.plateCosts).not.toBe(DEFAULT_BUDGET_INPUT.plateCosts);
     first.productId = "999";
     first.packagingCost = 100;
-    expect(next.productId).toBe("");
+    expect(first.productId).toBe("999");
     expect(next.packagingCost).toBe(3.44);
-    expect(DEFAULT_BUDGET_INPUT.productId).toBe("1001");
+    expect(DEFAULT_BUDGET_INPUT.productId).toBe("");
     expect(calculateBudget(next)).toEqual(calculateBudget(DEFAULT_BUDGET_INPUT));
   });
 
@@ -112,9 +112,9 @@ describe("budget calculator", () => {
     expect(hasInvalidBudgetPercentages({ lossPercentage: 99.99, shopeePercentage: 14 })).toBe(false);
   });
 
-  it("keeps product identity available for the spreadsheet record", () => {
-    expect(DEFAULT_BUDGET_INPUT.productId).toBe("1001");
-    expect(DEFAULT_BUDGET_INPUT.productName).toBe("Vaso orgânico v3");
+  it("keeps product identity empty until the user enters it", () => {
+    expect(DEFAULT_BUDGET_INPUT.productId).toBe("");
+    expect(DEFAULT_BUDGET_INPUT.productName).toBe("");
   });
 
   it("accepts only numeric IDs and rejects duplicates", () => {

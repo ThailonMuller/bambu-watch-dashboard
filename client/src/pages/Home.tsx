@@ -48,7 +48,7 @@ import {
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
-import { calculateBudget, createCleanBudgetInput, CUSTOM_BUDGET_INPUT, DEFAULT_BUDGET_INPUT, hasDuplicateProductId, hasInvalidBudgetPercentages, isValidProductId, migrateSpreadsheetSales, parsePackagingCostDraft, type BudgetInput, type BudgetResult } from "../../../shared/budget";
+import { calculateBudget, createCleanBudgetInput, CUSTOM_BUDGET_INPUT, DEFAULT_BUDGET_INPUT, hasDuplicateProductId, hasInvalidBudgetPercentages, isValidProductId, migrateSpreadsheetSales, parsePackagingCostDraft, ZERO_BUDGET_RESULT, type BudgetInput, type BudgetResult } from "../../../shared/budget";
 import { debitStock, filterFilaments, groupFilamentsByTone, isLowStock, type FilamentSortDirection, type FilamentStockFilters, type FilamentWeightFilter } from "../../../shared/filament";
 import { displayJobName, estimatedCompletionAt } from "../../../shared/printerTelemetry";
 import { useTheme } from "../contexts/ThemeContext";
@@ -404,6 +404,8 @@ function FilamentsView() {
   const [newFilament, setNewFilament] = useState({ name: "", material: "PLA", manufacturer: "", color: "", grams: "", lowThreshold: "200" });
   const [filamentColorError, setFilamentColorError] = useState(false);
   const [isFilamentFormOpen, setIsFilamentFormOpen] = useState(false);
+  const [animatingFilamentId, setAnimatingFilamentId] = useState<number | null>(null);
+  const filamentAnimationTimer = useRef<number | undefined>(undefined);
   const [newDebit, setNewDebit] = useState({ piece: "", grams: "", color: "", filamentId: "" });
   const [debitColorError, setDebitColorError] = useState("");
   const [filamentFilters, setFilamentFilters] = useState<FilamentStockFilters>(defaultFilamentStockFilters);
@@ -413,6 +415,7 @@ function FilamentsView() {
   useEffect(() => { window.localStorage.setItem("falcaorosa3d-filament-debits", JSON.stringify(debits)); }, [debits]);
   useEffect(() => { window.localStorage.setItem("falcaorosa3d-filament-history", JSON.stringify(history)); }, [history]);
   useEffect(() => { setHistory((current) => current.map((entry) => { const linked = entry.filamentId ? filaments.find((item) => item.id === entry.filamentId) : filaments.find((item) => item.color.toLowerCase() === entry.color.toLowerCase()); return linked ? { ...entry, filamentId: linked.id, filamentName: linked.name, color: linked.color } : { ...entry, filamentName: entry.filamentName || "Filamento não identificado" }; })); }, [filaments]);
+  useEffect(() => () => window.clearTimeout(filamentAnimationTimer.current), []);
 
   const addFilament = () => {
     const grams = Number(newFilament.grams);
@@ -424,7 +427,11 @@ function FilamentsView() {
       return;
     }
     setFilamentColorError(false);
-    setFilaments((current) => [...current, { id: Date.now(), name: newFilament.name.trim(), material: newFilament.material, manufacturer: newFilament.manufacturer.trim(), color: newFilament.color, grams, lowThreshold: Number.isFinite(lowThreshold) && lowThreshold >= 0 ? lowThreshold : 0 }]);
+    const id = Date.now();
+    setFilaments((current) => [...current, { id, name: newFilament.name.trim(), material: newFilament.material, manufacturer: newFilament.manufacturer.trim(), color: newFilament.color, grams, lowThreshold: Number.isFinite(lowThreshold) && lowThreshold >= 0 ? lowThreshold : 0 }]);
+    setAnimatingFilamentId(id);
+    window.clearTimeout(filamentAnimationTimer.current);
+    filamentAnimationTimer.current = window.setTimeout(() => setAnimatingFilamentId(null), 460);
     setNewFilament({ name: "", material: "PLA", manufacturer: "", color: "", grams: "", lowThreshold: "200" });
     toast.success("Filamento adicionado ao estoque");
   };
@@ -494,6 +501,7 @@ function FilamentsView() {
       relatedDebits={debits.filter((debit) => debit.filamentId === item.id || (!debit.filamentId && debit.color.toLowerCase() === item.color.toLowerCase()))}
       relatedHistory={history.filter((entry) => entry.filamentId === item.id || (!entry.filamentId && entry.color.toLowerCase() === item.color.toLowerCase()))}
       onSave={updateFilament}
+      isEntering={animatingFilamentId === item.id}
     />
   );
   const parseHistoryDate = (value: string) => { const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (match) return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1])); const parsed = new Date(value); return Number.isNaN(parsed.getTime()) ? null : parsed; };
@@ -552,9 +560,10 @@ type BudgetMode = "store" | "custom";
 
 function BudgetView() {
   const [budgetMode, setBudgetMode] = useState<BudgetMode>("store");
-  const [input, setInput] = useState<BudgetInput>({ ...DEFAULT_BUDGET_INPUT, plateCosts: [...DEFAULT_BUDGET_INPUT.plateCosts] });
-  const [packagingDraft, setPackagingDraft] = useState(String(DEFAULT_BUDGET_INPUT.packagingCost));
-  const [result, setResult] = useState<BudgetResult>(() => calculateBudget(DEFAULT_BUDGET_INPUT));
+  const [input, setInput] = useState<BudgetInput>(() => createCleanBudgetInput("store"));
+  const [packagingDraft, setPackagingDraft] = useState(String(createCleanBudgetInput("store").packagingCost));
+  const [result, setResult] = useState<BudgetResult>(ZERO_BUDGET_RESULT);
+  const [hasCalculated, setHasCalculated] = useState(false);
   const [loadedSpreadsheet] = useState(() => {
     try {
       const saved = window.localStorage.getItem("falcaorosa3d-spreadsheet");
@@ -587,19 +596,28 @@ function BudgetView() {
     return total + (Number.isFinite(numericCost) ? numericCost : 0);
   }, 0);
 
+  const invalidateBudgetCalculation = () => {
+    setResult(ZERO_BUDGET_RESULT);
+    setHasCalculated(false);
+    setSpreadsheetError("");
+  };
+
   const updateNumber = (field: Exclude<keyof BudgetInput, "productId" | "productName" | "plateCosts">, value: string) => {
     const parsed = Number(value.replace(",", "."));
+    invalidateBudgetCalculation();
     setInput((current) => ({ ...current, [field]: Number.isFinite(parsed) ? parsed : 0 }));
   };
 
   const updatePackaging = (value: string) => {
     const parsed = parsePackagingCostDraft(value);
     if (parsed == null) return;
+    invalidateBudgetCalculation();
     setPackagingDraft(value.trim());
     setInput((current) => ({ ...current, packagingCost: parsed }));
   };
 
   const updatePlate = (index: number, value: string) => {
+    invalidateBudgetCalculation();
     setInput((current) => ({ ...current, plateCosts: current.plateCosts.map((cost, plateIndex) => plateIndex === index ? value : cost) }));
   };
 
@@ -621,6 +639,7 @@ function BudgetView() {
   const addPlate = () => {
     if (plateAnimation) return;
     const index = input.plateCosts.length;
+    invalidateBudgetCalculation();
     setInput((current) => ({ ...current, plateCosts: [...current.plateCosts, 0] }));
     setPlateAnimation({ type: "add", index });
     plateAnimationTimer.current = window.setTimeout(() => setPlateAnimation(null), 460);
@@ -628,12 +647,14 @@ function BudgetView() {
   const duplicatePlate = (index: number) => {
     if (plateAnimation) return;
     const nextIndex = index + 1;
+    invalidateBudgetCalculation();
     setInput((current) => ({ ...current, plateCosts: [...current.plateCosts.slice(0, nextIndex), current.plateCosts[index] ?? 0, ...current.plateCosts.slice(nextIndex)] }));
     setPlateAnimation({ type: "add", index: nextIndex });
     plateAnimationTimer.current = window.setTimeout(() => setPlateAnimation(null), 460);
   };
   const removePlate = (index: number) => {
     if (plateAnimation || input.plateCosts.length <= 1) return;
+    invalidateBudgetCalculation();
     setPlateAnimation({ type: "remove", index });
     plateAnimationTimer.current = window.setTimeout(() => {
       setInput((current) => ({ ...current, plateCosts: current.plateCosts.length > 1 ? current.plateCosts.filter((_, plateIndex) => plateIndex !== index) : current.plateCosts }));
@@ -648,24 +669,28 @@ function BudgetView() {
     }
     const nextResult = calculateBudget(input);
     setResult(nextResult);
+    setHasCalculated(true);
+    setSpreadsheetError("");
     toast.success("Orçamento calculado");
   };
 
   const switchBudgetMode = (nextMode: BudgetMode) => {
     const defaults = nextMode === "store" ? DEFAULT_BUDGET_INPUT : CUSTOM_BUDGET_INPUT;
     setBudgetMode(nextMode);
-    setInput((current) => ({ ...defaults, productId: current.productId, productName: current.productName, plateCosts: [...current.plateCosts] }));
+    setInput((current) => ({ ...createCleanBudgetInput(nextMode), productId: current.productId, productName: current.productName, plateCosts: [...current.plateCosts] }));
     setPackagingDraft(String(defaults.packagingCost));
-    setResult(calculateBudget(defaults));
+    setResult(ZERO_BUDGET_RESULT);
+    setHasCalculated(false);
     setSpreadsheetError("");
     toast.info(nextMode === "store" ? "Modo Produto de Loja selecionado" : "Modo Personalizado selecionado");
   };
 
   const restoreDefaults = () => {
-    const defaults = { ...modeDefaults, plateCosts: [...modeDefaults.plateCosts] };
+    const defaults = createCleanBudgetInput(budgetMode);
     setInput(defaults);
     setPackagingDraft(String(defaults.packagingCost));
-    setResult(calculateBudget(defaults));
+    setResult(ZERO_BUDGET_RESULT);
+    setHasCalculated(false);
     setSpreadsheetError("");
     toast.info("Valores padrão restaurados");
   };
@@ -676,7 +701,8 @@ function BudgetView() {
     const defaults = createCleanBudgetInput(budgetMode);
     setInput(defaults);
     setPackagingDraft(String(defaults.packagingCost));
-    setResult(calculateBudget(defaults));
+    setResult(ZERO_BUDGET_RESULT);
+    setHasCalculated(false);
     setShowShopeePrice(false);
     setSpreadsheetError("");
     setFocusedPlateIndex(null);
@@ -707,6 +733,11 @@ function BudgetView() {
     if (hasDuplicateProductId(spreadsheet, productId)) {
       setSpreadsheetError("Este ID já está cadastrado na planilha. Use um ID numérico diferente.");
       toast.error("ID duplicado");
+      return;
+    }
+    if (!hasCalculated) {
+      setSpreadsheetError("Calcule o orçamento atualizado antes de adicionar à planilha.");
+      toast.error("Calcule o orçamento primeiro");
       return;
     }
     setSpreadsheet((current) => [...current, { productId, productName, cost: result.operationalCost, salePrice: result.priceBeforeShopee, salePriceBasis: "direct", budgetMode }]);
@@ -770,7 +801,7 @@ function BudgetView() {
           <div className="suggested-price"><span>Preço de venda direta</span><strong>{currency(result.priceBeforeShopee)}</strong><small className="suggested-cost-subtitle">Custo total: {currency(result.operationalCost)}</small></div>
           <button className={`shopee-toggle-button ${showShopeePrice ? "is-visible" : ""}`} onClick={() => setShowShopeePrice((visible) => !visible)} aria-expanded={showShopeePrice} aria-controls="shopee-price-details">{showShopeePrice ? <><X size={15} /> Ocultar preço Shopee</> : <><Plus size={15} /> Adicionar preço Shopee</>}</button>
           {showShopeePrice && <div id="shopee-price-details" className="shopee-price-details"><div className="shopee-price-highlight"><span>Preço Shopee</span><strong>{currency(result.suggestedPrice)}</strong><small className="suggested-cost-subtitle">Custo total: {currency(result.operationalCost)} · Taxa {input.shopeePercentage}% + {currency(input.shopeeFixedFee)}</small></div><div className="shopee-breakdown"><div><span>Preço Shopee</span><strong>{currency(result.suggestedPrice)}</strong></div><div><span>Taxa percentual + tarifa fixa</span><strong>{currency(result.shopeeFee)}</strong></div><div><span>Lucro Shopee</span><strong className="pink-value">{currency(result.shopeeProfit)}</strong></div></div></div>}
-          <div className="budget-breakdown"><div><span>Peças ({input.plateCosts.length})</span><strong>{currency(result.materialCost)}</strong></div><div><span>Embalagem</span><strong>{currency(input.packagingCost)}</strong></div>{budgetMode === "store" && <div><span>Outros custos</span><strong>{currency(input.otherCosts)}</strong></div>}<div><span>Perda + depreciação + manutenção</span><strong>{currency(result.lossCost)}</strong></div><div><span>Custo total</span><strong>{currency(result.operationalCost)}</strong></div><div className="budget-breakdown-divider" /><div><span>Preço fora · MKP +{input.mkp.toLocaleString("pt-BR")}%</span><strong>{currency(result.priceBeforeShopee)}</strong></div><div><span>Lucro</span><strong className="direct-profit-value">{currency(result.directProfit)}</strong></div>{showShopeePrice && <><div><span>Preço Shopee · {input.shopeePercentage}% + R$ {input.shopeeFixedFee.toFixed(2).replace(".", ",")}</span><strong className="pink-value">{currency(result.suggestedPrice)}</strong></div><div><span>Lucro Shopee</span><strong className="pink-value">{currency(result.shopeeProfit)}</strong></div></>}</div>
+          <div className="budget-breakdown"><div><span>Peças ({input.plateCosts.length})</span><strong>{currency(result.materialCost)}</strong></div><div><span>Embalagem</span><strong>{currency(hasCalculated ? input.packagingCost : 0)}</strong></div>{budgetMode === "store" && <div><span>Outros custos</span><strong>{currency(hasCalculated ? input.otherCosts : 0)}</strong></div>}<div><span>Perda + depreciação + manutenção</span><strong>{currency(result.lossCost)}</strong></div><div><span>Custo total</span><strong>{currency(result.operationalCost)}</strong></div><div className="budget-breakdown-divider" /><div><span>Preço fora · MKP +{input.mkp.toLocaleString("pt-BR")}%</span><strong>{currency(result.priceBeforeShopee)}</strong></div><div><span>Lucro</span><strong className="direct-profit-value">{currency(result.directProfit)}</strong></div>{showShopeePrice && <><div><span>Preço Shopee · {input.shopeePercentage}% + R$ {input.shopeeFixedFee.toFixed(2).replace(".", ",")}</span><strong className="pink-value">{currency(result.suggestedPrice)}</strong></div><div><span>Lucro Shopee</span><strong className="pink-value">{currency(result.shopeeProfit)}</strong></div></>}</div>
           <div className="budget-result-actions"><button className="spreadsheet-add-button" onClick={addToSpreadsheet}><Plus size={16} /> Adicionar à planilha</button>{spreadsheetError && <p className="spreadsheet-error" role="alert">{spreadsheetError}</p>}</div>
         </aside>
       </div>

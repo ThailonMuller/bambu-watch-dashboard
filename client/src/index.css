@@ -1965,6 +1965,45 @@ html.light .filament-detail-activity { border-top-color: #e5dbea; }
   .filament-card-alert-ring { animation: none; }
 }
 
+/* New filament cards echo the Orca plate splash while leaving grid geometry untouched. */
+@keyframes filament-spool-entry {
+  0% { opacity:.35; filter:brightness(1.45) saturate(1.25); }
+  55% { opacity:1; filter:brightness(1.15) saturate(1.1); }
+  100% { opacity:1; filter:none; }
+}
+@keyframes filament-spool-entry-ring {
+  0% { opacity:.9; transform:scale(.78); }
+  70% { opacity:.35; transform:scale(1.05); }
+  100% { opacity:0; transform:scale(1.22); }
+}
+.filament-card-entry-ring {
+  display:none;
+  position:absolute;
+  inset:2px;
+  z-index:4;
+  pointer-events:none;
+  border:2px solid #46e8ff;
+  border-radius:12px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .filament-spool-card-entering {
+    z-index:5;
+    -webkit-animation:filament-spool-entry .46s cubic-bezier(.23,1,.32,1) both;
+    animation:filament-spool-entry .46s cubic-bezier(.23,1,.32,1) both;
+    will-change:opacity,filter;
+  }
+  .filament-spool-card-entering .filament-card-entry-ring {
+    display:block;
+    -webkit-animation:filament-spool-entry-ring .46s cubic-bezier(.23,1,.32,1) both;
+    animation:filament-spool-entry-ring .46s cubic-bezier(.23,1,.32,1) both;
+  }
+  html.light .filament-spool-card-entering .filament-card-entry-ring { border-color:#08a8c0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .filament-spool-card-entering { animation:none; opacity:1; filter:none; }
+  .filament-spool-card-entering .filament-card-entry-ring { display:none; animation:none; }
+}
+
 /* Keep filament-colored debit stripes clipped to the rounded card edge. */
 .debit-row { overflow: hidden; border-radius: 10px; }
 

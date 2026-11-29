@@ -53,6 +53,7 @@ type FilamentSpoolCardProps = {
   relatedDebits: FilamentDebit[];
   relatedHistory: FilamentHistoryEntry[];
   onSave: (id: number, patch: Partial<Filament>) => void;
+  isEntering?: boolean;
 };
 
 const materials = ["PLA", "PETG", "ABS", "TPU"];
@@ -80,6 +81,7 @@ export default function FilamentSpoolCard({
   relatedDebits,
   relatedHistory,
   onSave,
+  isEntering = false,
 }: FilamentSpoolCardProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<FilamentDraft>(() => draftFrom(item));
@@ -140,7 +142,7 @@ export default function FilamentSpoolCard({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <button
-          className={`filament-spool-card ${low ? "is-low" : ""}`}
+          className={`filament-spool-card ${low ? "is-low" : ""} ${isEntering ? "filament-spool-card-entering" : ""}`}
           type="button"
           style={cardStyle}
           onClick={showDetails}
@@ -154,6 +156,7 @@ export default function FilamentSpoolCard({
             </>
           )}
           {low && <span className="filament-card-low-ribbon">Estoque baixo</span>}
+          {isEntering && <span className="filament-card-entry-ring" aria-hidden="true" />}
           <span className="filament-card-surface">
             <span
               className="filament-card-swatch"
