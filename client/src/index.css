@@ -1808,6 +1808,43 @@ html.light .mobile-menu-toggle:hover { color:#7d28b5; border-color:#b98bda; back
   border-color: #c07cff;
   box-shadow: 0 0 0 3px rgba(180, 104, 255, .14);
 }
+.filament-detail-name-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.filament-detail-name-value {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  color: #f4eafe;
+  border: 1px solid #573b68;
+  border-radius: 8px;
+  background: #2a1540;
+  font: 11px 'DM Mono', monospace;
+  overflow-wrap: anywhere;
+}
+.filament-detail-name-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 9px;
+  color: #dec3f7;
+  border: 1px solid #65418a;
+  border-radius: 8px;
+  background: #2a1540;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.filament-detail-name-edit:hover { color: #fff; border-color: #c07cff; }
 .filament-detail-color-control {
   display: flex;
   align-items: center;
@@ -1910,6 +1947,7 @@ html.light .mobile-menu-toggle:hover { color:#7d28b5; border-color:#b98bda; back
 .filament-detail-delete:focus-visible,
 .filament-detail-cancel:focus-visible,
 .filament-detail-save:focus-visible,
+.filament-detail-name-edit:focus-visible,
 .filament-detail-delete-confirm:focus-visible,
 .filament-delete-confirmation-actions button:focus-visible {
   outline: 2px solid #12d7ed;
@@ -1996,6 +2034,9 @@ html.light .filament-detail-field { color: #685578; }
 html.light .filament-detail-field input:not([type="color"]),
 html.light .filament-detail-field select,
 html.light .filament-detail-cancel { color: #342542; border-color: #d9c8e4; background: #fff; }
+html.light .filament-detail-name-value { color: #342542; border-color: #d9c8e4; background: #fff; }
+html.light .filament-detail-name-edit { color: #6f3b91; border-color: #d9c8e4; background: #f8f2fc; }
+html.light .filament-detail-name-edit:hover { color: #4d1d72; border-color: #b98bda; background: #f1e6f8; }
 html.light .filament-detail-color-control code { color: #685578; }
 html.light .filament-detail-activity { border-top-color: #e5dbea; }
 html.light .filament-detail-delete { color: #8d294e; border-color: #e7bfd0; background: #fff2f6; }

@@ -14,8 +14,8 @@ describe("filament spool cards", () => {
     expect(card).toContain('aria-haspopup="dialog"');
     expect(card).toContain("aria-label={`Detalhes do filamento ${item.name}");
     expect(card).toContain("<Dialog open={open} onOpenChange={setOpen}>");
-    expect(card).toMatch(
-      /<DialogTitle>\{confirmingDelete \? "Confirmar exclusão" : "Detalhes da bobina"\}<\/DialogTitle>/
+    expect(card).toContain(
+      'confirmingDelete ? "Confirmar exclusão" : "Detalhes da bobina"'
     );
     expect(home).toContain("<FilamentSpoolCard");
   });
@@ -37,6 +37,18 @@ describe("filament spool cards", () => {
     expect(card).toContain("onSave(item.id, {");
     expect(card).toContain("manufacturer: draft.manufacturer.trim()");
     expect(card).toContain('toast.success("Dados da bobina atualizados")');
+  });
+
+  it("does not enter name editing or focus a text input until the explicit edit action", () => {
+    expect(card).toContain("const [isEditingName, setIsEditingName] = useState(false)");
+    expect(card).toContain("setIsEditingName(false)");
+    expect(card).toContain("{isEditingName ? (");
+    expect(card).toContain('aria-label="Nome do filamento"');
+    expect(card).toContain("autoFocus");
+    expect(card).toContain('aria-label={`Editar nome do filamento ${draft.name}`}');
+    expect(card).toContain("onClick={() => setIsEditingName(true)}");
+    expect(card).toContain("onOpenAutoFocus={event => {");
+    expect(card).toContain("dialogTitleRef.current?.focus()");
   });
 
   it("adds manufacturer after material and wraps the full form responsively", () => {

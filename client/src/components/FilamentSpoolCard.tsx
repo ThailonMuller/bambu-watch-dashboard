@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Check, History, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -89,6 +89,9 @@ export default function FilamentSpoolCard({
   const [draft, setDraft] = useState<FilamentDraft>(() => draftFrom(item));
   const [colorError, setColorError] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isEditingName, setIsEditingName] = useState(false);
+  const dialogTitleRef = useRef<HTMLHeadingElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const low = isLowStock(item.grams, item.lowThreshold);
   const approvedGrams = relatedHistory
     .filter(entry => entry.status === "approved")
@@ -108,6 +111,7 @@ export default function FilamentSpoolCard({
     setDraft(draftFrom(item));
     setColorError(false);
     setConfirmingDelete(false);
+    setIsEditingName(false);
     setOpen(true);
   };
 
@@ -183,9 +187,17 @@ export default function FilamentSpoolCard({
         </button>
       </DialogTrigger>
 
-      <DialogContent className="filament-detail-dialog">
+      <DialogContent
+        className="filament-detail-dialog"
+        onOpenAutoFocus={event => {
+          event.preventDefault();
+          dialogTitleRef.current?.focus();
+        }}
+      >
         <DialogHeader className="filament-detail-header">
-          <DialogTitle>{confirmingDelete ? "Confirmar exclusão" : "Detalhes da bobina"}</DialogTitle>
+          <DialogTitle ref={dialogTitleRef} tabIndex={-1}>
+            {confirmingDelete ? "Confirmar exclusão" : "Detalhes da bobina"}
+          </DialogTitle>
           <DialogDescription>
             {confirmingDelete
               ? "Revise o que será removido antes de confirmar."
@@ -250,19 +262,36 @@ export default function FilamentSpoolCard({
 
         <form className="filament-detail-form" onSubmit={saveFilament} hidden={confirmingDelete}>
           <div className="filament-detail-fields">
-            <label className="filament-detail-field filament-detail-field-wide">
+            <div className="filament-detail-field filament-detail-field-wide">
               <span>Nome do filamento</span>
-              <input
-                value={draft.name}
-                onChange={event =>
-                  setDraft(current => ({
-                    ...current,
-                    name: event.target.value,
-                  }))
-                }
-                autoComplete="off"
-              />
-            </label>
+              {isEditingName ? (
+                <input
+                  ref={nameInputRef}
+                  aria-label="Nome do filamento"
+                  value={draft.name}
+                  onChange={event =>
+                    setDraft(current => ({
+                      ...current,
+                      name: event.target.value,
+                    }))
+                  }
+                  autoComplete="off"
+                  autoFocus
+                />
+              ) : (
+                <div className="filament-detail-name-display">
+                  <span className="filament-detail-name-value">{draft.name}</span>
+                  <button
+                    className="filament-detail-name-edit"
+                    type="button"
+                    aria-label={`Editar nome do filamento ${draft.name}`}
+                    onClick={() => setIsEditingName(true)}
+                  >
+                    <Pencil size={13} /> Editar nome
+                  </button>
+                </div>
+              )}
+            </div>
             <label className="filament-detail-field">
               <span>Material</span>
               <select
