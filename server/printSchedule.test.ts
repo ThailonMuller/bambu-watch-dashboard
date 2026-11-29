@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateQueue, createSchedule, formatDuration, isPrintSchedule, moveJob, parseDuration, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
+import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, HOUR_MS, isPrintSchedule, moveJob, parseDuration, startAtForPosition, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
 
 const job = (id: string, durationMinutes: number): PrintJob => ({ id, productName: `Produto ${id}`, durationMinutes, notes: "PLA rosa" });
 const base = Date.UTC(2026, 10, 23, 11);
@@ -47,6 +47,25 @@ describe("print schedule chaining", () => {
     expect(calculateQueue(schedule.queues[0])[0].startAt).toBe(base + 3_600_000);
     expect(calculateQueue(schedule.queues[1])[0].startAt).toBe(base);
   });
+  it("provides the current chained start for each insertion position", () => {
+    const queue = fixture().queues[0];
+    expect(startAtForPosition(queue, 0)).toBe(base);
+    expect(startAtForPosition(queue, 1)).toBe(base + 1680 * 60_000);
+    expect(startAtForPosition(queue, 3)).toBe(base + (1680 + 150 + 60) * 60_000);
+  });
+  it("anchors a queue to an edited row start while preserving continuous chained jobs", () => {
+    const queue = fixture().queues[0];
+    const requestedStart = base + 5 * HOUR_MS;
+    const nextQueue = { ...queue, startAt: anchorQueueToJobStart(queue, 1, requestedStart)! };
+    const scheduled = calculateQueue(nextQueue);
+    expect(scheduled[1].startAt).toBe(requestedStart);
+    expect(scheduled[0].startAt + queue.jobs[0].durationMinutes * 60_000).toBe(scheduled[1].startAt);
+    expect(scheduled[1].endAt).toBe(scheduled[2].startAt);
+  });
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, 1680 * 60_000 - 1])(
+    "rejects an invalid queue anchor %s",
+    requestedStart => expect(anchorQueueToJobStart(fixture().queues[0], 1, requestedStart)).toBeNull()
+  );
   it("reorders up and down and automatically chains the new order", () => {
     const moved = moveJob(fixture(), "third", "a1", 0);
     expect(moved.queues[0].jobs.map(item => item.id)).toEqual(["third", "first", "second"]);

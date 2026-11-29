@@ -45,6 +45,30 @@ export function calculateQueue(queue: PrinterQueue): ScheduledPrintJob[] {
   });
 }
 
+/** Returns the chained start timestamp for an insertion point in a queue. */
+export function startAtForPosition(queue: PrinterQueue, position: number): number {
+  const safePosition = Math.max(0, Math.min(queue.jobs.length, Math.floor(position)));
+  const elapsedBefore = queue.jobs
+    .slice(0, safePosition)
+    .reduce((sum, job) => sum + job.durationMinutes * 60_000, 0);
+  return queue.startAt + elapsedBefore;
+}
+
+/** Moves the queue anchor so the job at a position starts at a requested time. */
+export function anchorQueueToJobStart(
+  queue: PrinterQueue,
+  position: number,
+  requestedStartAt: number
+): number | null {
+  if (!Number.isFinite(requestedStartAt) || requestedStartAt < 0) return null;
+  const safePosition = Math.max(0, Math.min(queue.jobs.length, Math.floor(position)));
+  const elapsedBefore = queue.jobs
+    .slice(0, safePosition)
+    .reduce((sum, job) => sum + job.durationMinutes * 60_000, 0);
+  const queueStartAt = requestedStartAt - elapsedBefore;
+  return Number.isFinite(queueStartAt) && queueStartAt >= 0 ? queueStartAt : null;
+}
+
 export function moveJob(schedule: PrintSchedule, jobId: string, targetPrinterId: string, position: number): PrintSchedule {
   const job = schedule.queues.flatMap(queue => queue.jobs).find(item => item.id === jobId);
   if (!job || !schedule.queues.some(queue => queue.printerId === targetPrinterId)) return schedule;
