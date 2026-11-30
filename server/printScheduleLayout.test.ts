@@ -88,7 +88,8 @@ describe("print schedule layout and controls", () => {
     expect(dateCell).toContain('className="schedule-weekday"');
     expect(cssRule(".schedule-date")).toMatch(/flex-direction\s*:\s*row/);
     expect(cssRule(".schedule-date .schedule-time")).toMatch(/font-size\s*:\s*20px/);
-    expect(cssRule(".schedule-date .schedule-weekday")).toContain("color:var(--schedule-accent)");
+    expect(cssRule(".schedule-date .schedule-weekday")).toContain("color:var(--schedule-on-accent)");
+    expect(cssRule(".schedule-date .schedule-weekday")).toContain("background:var(--schedule-accent)");
     expect(cssRule(".schedule-date .schedule-weekday")).toContain("font-weight:800");
     expect(schedule).toContain('queue.printerId === "a1-rosa" ? "pink" : queue.printerId === "p1s" ? "violet" : "blue"');
     expect(cssRule(".schedule-queue-a1")).toContain("--schedule-accent:#76c9ff;");
@@ -114,12 +115,13 @@ describe("print schedule layout and controls", () => {
         expect(rule).toContain(`${token}:`);
       }
     }
-    expect(cssRule(".schedule-queue-a1")).toContain("--schedule-card:#112434;");
-    expect(cssRule(".schedule-queue-a1-rosa")).toContain("--schedule-card:#2d1525;");
-    expect(cssRule(".schedule-queue-p1s")).toContain("--schedule-card:#211334;");
+    expect(cssRule(".schedule-queue-a1")).toContain("--schedule-card:#151e2b;");
+    expect(cssRule(".schedule-queue-a1-rosa")).toContain("--schedule-card:#221b25;");
+    expect(cssRule(".schedule-queue-p1s")).toContain("--schedule-card:#1d1b2b;");
     expect(cssRule(".schedule-queue")).toContain("background:var(--schedule-card)");
     expect(cssRule(".schedule-start-panel")).toContain("background:var(--schedule-surface)");
-    expect(cssRule(".schedule-queue .schedule-queue-actions .secondary-button")).toContain("color:var(--schedule-accent)");
+    expect(cssRule(".schedule-queue .schedule-queue-actions .secondary-button")).toContain("color:var(--schedule-on-accent)");
+    expect(cssRule(".schedule-queue .schedule-queue-actions .secondary-button")).toContain("background:var(--schedule-accent)");
     expect(cssRule(".schedule-queue .schedule-table tbody tr.schedule-add-animation > td:first-child")).toContain("var(--schedule-accent)");
   });
 
@@ -130,21 +132,43 @@ describe("print schedule layout and controls", () => {
     expect(restoreModal).not.toContain("schedule-dialog");
   });
 
-  it("keeps light palette text above 4.5:1 contrast on tinted headers and current rows, including hover", () => {
-    const rgb = (hex: string) => [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  it("keeps inverse text and header pairs above 4.5:1 in all six printer themes, including current-row hover", () => {
+    const rgb = (hex: string) => {
+      const expanded = hex.length === 4 ? `#${[...hex.slice(1)].map(channel => channel + channel).join("")}` : hex;
+      return [1, 3, 5].map(offset => Number.parseInt(expanded.slice(offset, offset + 2), 16) / 255);
+    };
     const luminance = (color: number[]) => color.reduce((sum, channel, index) => sum + (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][index], 0);
     const contrast = (first: number[], second: number[]) => {
       const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
       return (high + 0.05) / (low + 0.05);
     };
     for (const printer of ["a1", "a1-rosa", "p1s"]) {
-      const palette = cssRule(`html .schedule-queue-${printer}[data-table-theme="light"]`);
-      const accent = rgb(palette.match(/--schedule-accent:(#[\da-f]{6})/)![1]);
-      const surface = rgb(palette.match(/--schedule-surface:(#[\da-f]{6})/)![1]);
-      for (const background of [surface, accent.map((channel, index) => channel * 0.1 + surface[index] * 0.9), accent.map(channel => channel * 0.22 + 0.78), accent.map(channel => channel * 0.28 + 0.72)]) {
-        expect(contrast(accent, background), printer).toBeGreaterThanOrEqual(4.5);
+      for (const theme of ["dark", "light"]) {
+        const palette = cssRule(`html .schedule-queue-${printer}[data-table-theme="${theme}"]`);
+        const token = (name: string) => rgb(palette.match(new RegExp(`${name}:(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)`))![1]);
+        const accent = token("--schedule-accent");
+        const ink = token("--schedule-on-accent");
+        const header = token("--schedule-header");
+        const headerInk = token("--schedule-header-text");
+        expect(contrast(ink, accent), `${printer} ${theme} current row/chips`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(headerInk, header), `${printer} ${theme} table header`).toBeGreaterThanOrEqual(4.5);
+        const hover = accent.map((channel, index) => channel * 0.94 + ink[index] * 0.06);
+        expect(contrast(ink, hover), `${printer} ${theme} current-row hover`).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  it("uses contrasting filled printer filters, order chips and keyboard focus on the current row", () => {
+    const selectedFilter = cssRule(".schedule-filters button.selected");
+    expect(selectedFilter).toContain("color:var(--schedule-filter-ink)");
+    expect(selectedFilter).toContain("background:var(--schedule-filter-accent)");
+    for (const printer of ["a1", "a1-rosa", "p1s"]) {
+      expect(cssRule(`.schedule-filters button[data-printer="${printer}"]`)).toContain("--schedule-filter-accent:");
+      expect(cssRule(`html.light .schedule-filters button[data-printer="${printer}"]`)).toContain("--schedule-filter-ink:#fff;");
+    }
+    expect(cssRule(".schedule-order b")).toContain("background:var(--schedule-accent)");
+    expect(cssRule(".schedule-order b")).toContain("color:var(--schedule-on-accent)");
+    expect(cssRule(".schedule-table tbody tr.is-current .schedule-current-checkbox input:focus-visible")).toContain("outline-color:var(--schedule-on-accent)");
   });
 
   it("shares exactly the same printer palette between each modal and queue in both themes", () => {
@@ -227,8 +251,11 @@ describe("print schedule layout and controls", () => {
     expect(schedule).toContain('na planilha ${queue.name}');
     expect(schedule).not.toContain("toggleTheme");
     expect(schedule).not.toContain("document.documentElement.classList");
+    expect(schedule).toContain("data-printer={item.id}");
+    expect(schedule).toContain("data-queue-state={currentPrint ? \"active\"");
     expect(cssRule(".schedule-table th")).toContain("font-weight:800");
-    expect(cssRule(".schedule-table th")).toContain("color:var(--schedule-accent)");
+    expect(cssRule(".schedule-table th")).toContain("color:var(--schedule-header-text)");
+    expect(cssRule(".schedule-table th")).toContain("background:var(--schedule-header)");
     expect(cssRule('.schedule-queue[data-table-theme="dark"]')).toContain("--schedule-text:#f3eaff");
     expect(cssRule('.schedule-queue[data-table-theme="light"]')).toContain("--schedule-text:#30223e");
   });
