@@ -11,7 +11,13 @@ export function parseDuration(value: string): number | null {
   const text = value.trim().toLowerCase().replace(/,/g, ".").replace(/\be\b/g, " ").replace(/\s+/g, " ");
   if (!text) return null;
   let minutes = 0;
-  if (/^\d+(?:\.\d+)?$/.test(text)) minutes = Number(text) * 60;
+  const elapsedClock = /^(\d+):(\d{2})$/.exec(text);
+  if (elapsedClock) {
+    const hours = Number(elapsedClock[1]);
+    const minutePart = Number(elapsedClock[2]);
+    if (minutePart > 59) return null;
+    minutes = hours * 60 + minutePart;
+  } else if (/^\d+(?:\.\d+)?$/.test(text)) minutes = Number(text) * 60;
   else {
     const tokens = Array.from(text.matchAll(/(\d+(?:\.\d+)?)\s*(dias?|days?|d|horas?|hours?|h|minutos?|minutes?|min|m)\b/g));
     const rest = text.replace(/(\d+(?:\.\d+)?)\s*(dias?|days?|d|horas?|hours?|h|minutos?|minutes?|min|m)\b/g, "").trim();
@@ -20,6 +26,24 @@ export function parseDuration(value: string): number | null {
   }
   const rounded = Math.round(minutes);
   return Number.isFinite(rounded) && rounded > 0 && rounded <= 5_256_000 ? rounded : null;
+}
+
+/** Formats elapsed minutes as total hours and minutes for the duration input (not a time of day). */
+export function formatDurationInput(minutes: number): string {
+  const value = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(value / 60);
+  const remainder = value % 60;
+  return `${String(hours).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
+/** Formats elapsed time without converting total hours into days. */
+export function formatElapsedDuration(minutes: number): string {
+  const value = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(value / 60);
+  const remainder = value % 60;
+  if (hours && remainder) return `${hours} h ${remainder} min`;
+  if (hours) return `${hours} h`;
+  return `${remainder} min`;
 }
 
 export function formatDuration(minutes: number, abbreviated = false): string {

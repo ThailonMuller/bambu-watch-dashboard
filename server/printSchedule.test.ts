@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, HOUR_MS, isPrintSchedule, moveJob, parseDuration, startAtForPosition, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
+import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, HOUR_MS, isPrintSchedule, moveJob, parseDuration, startAtForPosition, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
 
 const job = (id: string, durationMinutes: number): PrintJob => ({ id, productName: `Produto ${id}`, durationMinutes, notes: "PLA rosa" });
 const base = Date.UTC(2026, 10, 23, 11);
@@ -13,12 +13,48 @@ function fixture() {
 
 describe("print schedule duration", () => {
   it.each([["28", 1680], ["28h", 1680], ["28 horas", 1680], ["1d 4h", 1680], ["1 dia e 4 horas", 1680], ["2,5", 150], ["2h 30min", 150], ["90 minutos", 90], ["0.5h", 30], ["2 dias 4 horas e 10 minutos", 3130]])("parses %s as elapsed minutes", (text, expected) => expect(parseDuration(String(text))).toBe(expected));
-  it.each(["", "0", "-2", "NaN", "28h texto", "0.00001", "1:30", "1e3", "99999999", "--5h"])("rejects invalid duration %s", text => expect(parseDuration(text)).toBeNull());
+  it.each([["12:45", 765], ["00:38", 38], ["0:38", 38], ["28:00", 1680], ["125:05", 7505], ["  12:45  ", 765]])("parses elapsed clock %s as minutes", (text, expected) => expect(parseDuration(String(text))).toBe(expected));
+  it.each(["", "0", "-2", "NaN", "28h texto", "0.00001", "1e3", "99999999", "--5h", "00:00", "-1:30", "1:60", "1:5", "01:5", "1:5:30", "1:30:00", ":30", "1:", "1 :30", "1: 30"])("rejects invalid duration %s", text => expect(parseDuration(text)).toBeNull());
+  it("accepts the exact upper limit in HH:MM and rejects its successor", () => {
+    expect(parseDuration("87600:00")).toBe(5_256_000);
+    expect(parseDuration("87600:01")).toBeNull();
+  });
   it("formats the requested 28-hour example", () => {
     expect(formatDuration(1680)).toBe("1 dia e 4 horas");
     expect(formatDuration(1680, true)).toBe("1d 4h");
     expect(formatDuration(150)).toBe("2 horas e 30 minutos");
     expect(formatDuration(0, true)).toBe("0min");
+  });
+  it("formats canonical input with total hours and two-digit minutes", () => {
+    expect(formatDurationInput(38)).toBe("00:38");
+    expect(formatDurationInput(765)).toBe("12:45");
+    expect(formatDurationInput(1680)).toBe("28:00");
+    expect(formatDurationInput(7505)).toBe("125:05");
+    expect(formatDurationInput(0)).toBe("00:00");
+    expect(formatDurationInput(5_256_000)).toBe("87600:00");
+  });
+  it("round-trips normalized durations across the minute range and deterministic samples", () => {
+    for (let minutes = 1; minutes <= 10_000; minutes += 1) {
+      expect(parseDuration(formatDurationInput(minutes))).toBe(minutes);
+    }
+    const boundaryValues = [1, 59, 60, 61, 1439, 1440, 1441, 9999, 10_000, 999_999, 5_255_999, 5_256_000];
+    for (const minutes of boundaryValues) {
+      expect(parseDuration(formatDurationInput(minutes))).toBe(minutes);
+    }
+    let seed = 0x5eed1234;
+    for (let index = 0; index < 128; index += 1) {
+      seed = (seed * 1_664_525 + 1_013_904_223) >>> 0;
+      const minutes = (seed % 5_256_000) + 1;
+      expect(parseDuration(formatDurationInput(minutes))).toBe(minutes);
+    }
+  });
+  it("formats elapsed time using continuous hours rather than days", () => {
+    expect(formatElapsedDuration(0)).toBe("0 min");
+    expect(formatElapsedDuration(38)).toBe("38 min");
+    expect(formatElapsedDuration(765)).toBe("12 h 45 min");
+    expect(formatElapsedDuration(1440)).toBe("24 h");
+    expect(formatElapsedDuration(1680)).toBe("28 h");
+    expect(formatElapsedDuration(5_256_000)).toBe("87600 h");
   });
 });
 

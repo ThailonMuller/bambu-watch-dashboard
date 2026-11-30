@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowRight, CalendarClock, CheckCircle2, Clock3, Download, GripVertical, Link2, LockKeyhole, Pencil, Plus, Printer, RotateCcw, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, CalendarClock, CheckCircle2, Clock3, Download, GripVertical, Link2, LockKeyhole, Pencil, Plus, Printer, RotateCcw, Sun, Moon, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, isPrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, startAtForPosition, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterQueue } from "../../../shared/printSchedule";
+import { useTheme } from "@/contexts/ThemeContext";
+import { DEFAULT_SCHEDULE_COLUMN_WIDTHS, MIN_SCHEDULE_COLUMN_WIDTHS, SCHEDULE_COLUMN_WIDTHS_KEY, LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY, SCHEDULE_TABLE_THEMES_KEY, fitScheduleColumnWidths, restoreScheduleColumnWidths, restoreScheduleTableThemes, type ScheduleTableThemes } from "@/lib/printSchedulePreferences";
+import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, isPrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, startAtForPosition, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterQueue } from "../../../shared/printSchedule";
 
-const SCHEDULE_COLUMN_WIDTHS_KEY = "fr3d-print-schedule-column-widths-v1";
-const DEFAULT_SCHEDULE_COLUMN_WIDTHS = [92, 200, 148, 260, 260, 90, 110];
-const MIN_SCHEDULE_COLUMN_WIDTHS = [76, 120, 118, 195, 195, 72, 96];
-const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração", "Início · data e hora", "Término · data e hora", "Observação", "Ações"];
+const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração", "Início · dia e hora", "Término · dia e hora", "Observação", "Ações"];
 
 function readColumnWidths(): number[] {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(SCHEDULE_COLUMN_WIDTHS_KEY) ?? "null");
-    if (Array.isArray(stored) && stored.length === DEFAULT_SCHEDULE_COLUMN_WIDTHS.length && stored.every((width, index) => Number.isFinite(width) && width >= MIN_SCHEDULE_COLUMN_WIDTHS[index] && width <= 560)) return stored;
-  } catch { /* A missing or invalid preference uses the readable default widths. */ }
-  return DEFAULT_SCHEDULE_COLUMN_WIDTHS;
+    return restoreScheduleColumnWidths(localStorage.getItem(SCHEDULE_COLUMN_WIDTHS_KEY), localStorage.getItem(LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY));
+  } catch { return [...DEFAULT_SCHEDULE_COLUMN_WIDTHS]; }
+}
+
+function readTableThemes(): ScheduleTableThemes {
+  try { return restoreScheduleTableThemes(localStorage.getItem(SCHEDULE_TABLE_THEMES_KEY)); }
+  catch { return {}; }
 }
 
 function readSchedule(): { schedule: Schedule; error: string | null } {
@@ -35,7 +37,8 @@ function readSchedule(): { schedule: Schedule; error: string | null } {
 
 function DateCell({ timestamp }: { timestamp: number }) {
   const date = new Date(timestamp);
-  return <time className="schedule-date" dateTime={date.toISOString()}><strong>{date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</strong><span>{date.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</span></time>;
+  const fullDate = date.toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" });
+  return <time className="schedule-date" dateTime={date.toISOString()} title={fullDate} aria-label={fullDate}><span className="schedule-weekday">{date.toLocaleDateString("pt-BR", { weekday: "long" }).replace("-feira", "")}</span><strong className="schedule-time">{date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</strong></time>;
 }
 
 function downloadFile(content: string, filename: string, type: string) {
@@ -50,6 +53,8 @@ function downloadFile(content: string, filename: string, type: string) {
 type JobForm = { id: string | null; printerId: string; productName: string; duration: string; notes: string; position: number; startAt: string };
 
 export default function PrintSchedule() {
+  const { theme: siteTheme } = useTheme();
+  const [tableThemes, setTableThemes] = useState<ScheduleTableThemes>(readTableThemes);
   const [initial] = useState(readSchedule);
   const [schedule, setSchedule] = useState(initial.schedule);
   const [storageError, setStorageError] = useState(initial.error);
@@ -64,18 +69,33 @@ export default function PrintSchedule() {
   const [columnWidths, setColumnWidths] = useState<number[]>(readColumnWidths);
   const [animatingJobId, setAnimatingJobId] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
-  const resizeRef = useRef<{ index: number; startX: number; startWidth: number } | null>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const [tableViewportWidth, setTableViewportWidth] = useState(0);
+  const renderedColumnWidths = useMemo(() => fitScheduleColumnWidths(columnWidths, tableViewportWidth), [columnWidths, tableViewportWidth]);
+  const resizeRef = useRef<{ index: number; startX: number; startWidth: number; scale: number } | null>(null);
   const animationTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const observer = new ResizeObserver(([entry]) => setTableViewportWidth(Math.max(0, Math.floor(entry.contentRect.width) - 2)));
+    observer.observe(view);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     try { localStorage.setItem(SCHEDULE_COLUMN_WIDTHS_KEY, JSON.stringify(columnWidths)); } catch { /* Column sizing is a convenience preference. */ }
   }, [columnWidths]);
 
   useEffect(() => {
+    try { localStorage.setItem(SCHEDULE_TABLE_THEMES_KEY, JSON.stringify(tableThemes)); } catch { /* Table themes are optional display preferences. */ }
+  }, [tableThemes]);
+
+  useEffect(() => {
     const move = (event: PointerEvent) => {
       const resize = resizeRef.current;
       if (!resize) return;
-      const width = Math.max(MIN_SCHEDULE_COLUMN_WIDTHS[resize.index], Math.min(560, resize.startWidth + event.clientX - resize.startX));
+      const width = Math.max(MIN_SCHEDULE_COLUMN_WIDTHS[resize.index], Math.min(560, resize.startWidth + (event.clientX - resize.startX) / resize.scale));
       setColumnWidths(current => current.map((value, index) => index === resize.index ? width : value));
     };
     const finish = () => { resizeRef.current = null; document.body.classList.remove("schedule-column-resizing"); };
@@ -135,13 +155,13 @@ export default function PrintSchedule() {
     setFormError("");
   };
   const openEdit = (queue: PrinterQueue, job: PrintJob, position: number) => {
-    setForm({ id: job.id, printerId: queue.printerId, productName: job.productName, duration: String(job.durationMinutes / 60), notes: job.notes, position, startAt: toLocalDateTime(startAtForPosition(queue, position)) });
+    setForm({ id: job.id, printerId: queue.printerId, productName: job.productName, duration: formatDurationInput(job.durationMinutes), notes: job.notes, position, startAt: toLocalDateTime(startAtForPosition(queue, position)) });
     setFormError("");
   };
   const saveJob = () => {
     const requestedStartAt = form?.startAt ? new Date(form.startAt).getTime() : Number.NaN;
     if (!form || parsedDuration == null || !form.productName.trim() || !Number.isFinite(requestedStartAt) || requestedStartAt < 0) {
-      setFormError("Informe o produto, um início válido e uma duração maior que zero. Exemplos: 28, 2,5h ou 1d 4h.");
+      setFormError("Informe o produto, um início válido e uma duração maior que zero. Use horas:minutos, como 12:45 ou 00:38, com minutos de 00 a 59.");
       return;
     }
     if (!formQueue) return;
@@ -196,7 +216,8 @@ export default function PrintSchedule() {
     if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    resizeRef.current = { index, startX: event.clientX, startWidth: columnWidths[index] };
+    const renderedWidth = event.currentTarget.closest("th")?.getBoundingClientRect().width ?? columnWidths[index];
+    resizeRef.current = { index, startX: event.clientX, startWidth: columnWidths[index], scale: renderedWidth / columnWidths[index] };
     document.body.classList.add("schedule-column-resizing");
   };
   const adjustColumnWidth = (index: number, delta: number) => {
@@ -226,7 +247,7 @@ export default function PrintSchedule() {
     downloadFile("\uFEFF" + rows.map(row => row.map(escape).join(";")).join("\r\n"), "cronograma-fr3d.csv", "text/csv;charset=utf-8");
   };
 
-  return <div className="schedule-view">
+  return <div className="schedule-view" ref={viewRef}>
     <div className="section-heading schedule-heading"><div><p className="eyebrow">PLANEJAMENTO DA PRODUÇÃO</p><h2>Cronograma de impressão</h2><p>Uma fila por impressora. Cada término dá início à próxima impressão.</p></div><Button onClick={() => openAdd()} disabled={!!initial.error && !!storageError}><Plus size={16} /> Nova impressão</Button></div>
     {storageError && <div className="schedule-alert" role="alert">{storageError}</div>}
     <section className="schedule-summary" aria-label="Resumo do cronograma">
@@ -240,12 +261,14 @@ export default function PrintSchedule() {
     {computed.filter(queue => filter === "all" || queue.printerId === filter).map(queue => {
       const total = queue.jobs.reduce((sum, job) => sum + job.durationMinutes, 0);
       const disabled = !!initial.error && !!storageError;
-      return <section className={`schedule-queue schedule-queue-${queue.printerId}`} key={queue.printerId} aria-label={`Fila de impressão ${queue.name}`}>
-        <div className="schedule-queue-heading"><div className="schedule-machine"><div className={`printer-mark printer-mark-${queue.printerId === "a1" ? "blue" : "violet"}`}><Printer size={20} /></div><div><h3>{queue.name} <span>{queue.jobs.length} na fila</span></h3><p>Bambu Lab {queue.name} <span>·</span> {formatDuration(total, true)} de produção</p></div></div><button className="secondary-button" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Adicionar impressão</button></div>
+      const printerId = queue.printerId as "a1" | "p1s";
+      const tableTheme = tableThemes[printerId] ?? siteTheme;
+      return <section className={`schedule-queue schedule-queue-${queue.printerId}`} data-table-theme={tableTheme} key={queue.printerId} aria-label={`Fila de impressão ${queue.name}`}>
+        <div className="schedule-queue-heading"><div className="schedule-machine"><div className={`printer-mark printer-mark-${queue.printerId === "a1" ? "blue" : "violet"}`}><Printer size={20} /></div><div><h3>{queue.name} <span>{queue.jobs.length} na fila</span></h3><p>Bambu Lab {queue.name} <span>·</span> {formatDuration(total, true)} de produção</p></div></div><div className="schedule-queue-actions"><button type="button" className="theme-toggle schedule-table-theme-toggle" onClick={() => setTableThemes(current => ({ ...current, [printerId]: tableTheme === "dark" ? "light" : "dark" }))} aria-label={`Ativar tema ${tableTheme === "dark" ? "claro" : "escuro"} na planilha ${queue.name}`} title={`Mudar somente esta planilha para tema ${tableTheme === "dark" ? "claro" : "escuro"}`}>{tableTheme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button><button className="secondary-button" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Adicionar impressão</button></div></div>
         <div className="schedule-start-panel"><div><CalendarClock size={17} /><div><strong>Início da fila</strong><small>Este horário é a referência para todas as impressões.</small></div></div><div className="schedule-start-controls"><input type="datetime-local" aria-label={`Início da fila ${queue.name}`} value={startDrafts[queue.printerId] ?? toLocalDateTime(queue.startAt)} required disabled={disabled} onChange={event => setStartDrafts(current => ({ ...current, [queue.printerId]: event.target.value }))} /><Button variant="outline" size="sm" disabled={disabled || startDrafts[queue.printerId] === undefined} onClick={() => setStart(queue.printerId, startDrafts[queue.printerId])}>Aplicar início</Button><button className="schedule-now" title="Definir início da fila para agora" disabled={disabled} onClick={() => setStart(queue.printerId, toLocalDateTime(Date.now()))}><RotateCcw size={13} /> Agora</button></div></div>
         <div className="schedule-table-scroll" aria-label={`Tabela de impressões ${queue.name}`}>
-          <table className="schedule-table" style={{ width: `max(100%, ${columnWidths.reduce((sum, width) => sum + width, 0)}px)` }}>
-            <colgroup>{columnWidths.map((width, index) => <col key={index} style={{ width: `${width}px` }} />)}</colgroup>
+          <table className="schedule-table" style={{ width: `max(100%, ${renderedColumnWidths.reduce((sum, width) => sum + width, 0)}px)` }}>
+            <colgroup>{renderedColumnWidths.map((width, index) => <col key={index} style={{ width: `${width}px` }} />)}</colgroup>
             <thead>
               <tr>
                 {SCHEDULE_COLUMN_NAMES.map((name, index) => (
@@ -291,7 +314,7 @@ export default function PrintSchedule() {
                   >
                     <td><div className="schedule-order"><button className="schedule-grip" draggable={!disabled} aria-label={`Arrastar ${job.productName}`} title="Arraste para mudar a ordem ou transferir de impressora" onDragStart={event => { event.dataTransfer.setData("text/plain", job.id); event.dataTransfer.effectAllowed = "move"; setDragged({ jobId: job.id, printerId: queue.printerId }); }} onDragEnd={() => { setDragged(null); setDropTarget(null); }}><GripVertical size={18} /></button><b>{String(job.order).padStart(2, "0")}</b><span className="schedule-order-arrows"><button disabled={disabled || index === 0} onClick={() => reorder(job.id, queue.printerId, index - 1)} aria-label={`Mover ${job.productName} para cima`}><ArrowUp size={12} /></button><button disabled={disabled || index === queue.jobs.length - 1} onClick={() => reorder(job.id, queue.printerId, index + 1)} aria-label={`Mover ${job.productName} para baixo`}><ArrowDown size={12} /></button></span></div></td>
                     <td><div className="schedule-product"><strong>{job.productName}</strong></div></td>
-                    <td><div className="schedule-duration"><strong>{(job.durationMinutes / 60).toLocaleString("pt-BR", { maximumFractionDigits: 4 })} h</strong></div></td>
+                    <td><div className="schedule-duration"><strong>{formatElapsedDuration(job.durationMinutes)}</strong></div></td>
                     <td><div className="schedule-start-cell"><button type="button" className="schedule-start-display" onClick={() => openEdit(queue, job, index)} aria-label={`Editar horário de início ${job.productName}`} disabled={disabled} title="Editar data, horário e detalhes da impressão"><DateCell timestamp={job.startAt} /></button>{index > 0 && <span className="schedule-linked"><Link2 size={10} /> após #{String(index).padStart(2, "0")}</span>}</div></td>
                     <td><DateCell timestamp={job.endAt} /></td>
                     <td><p className="schedule-notes">{job.notes || <span>Sem observação</span>}</p></td>
@@ -345,9 +368,9 @@ export default function PrintSchedule() {
             <p id="schedule-start-at-hint" className="schedule-form-hint">Pré-preenchido com o início atual desta posição. Você pode alterar; ao salvar, a sequência inteira é reajustada sem sobreposições.</p>
           </div>
           <div>
-            <Label htmlFor="schedule-duration">Duração em horas corridas</Label>
-            <Input id="schedule-duration" placeholder="Ex.: 28, 2,5h ou 1d 4h" value={form.duration} maxLength={100} onChange={event => setForm({ ...form, duration: event.target.value })} required aria-describedby="schedule-duration-hint" />
-            <p id="schedule-duration-hint" className="schedule-form-hint">{parsedDuration == null ? "Use horas (28), horas e minutos (2h 30min) ou dias (1d 4h). Precisão de 1 minuto." : `${(parsedDuration / 60).toLocaleString("pt-BR", { maximumFractionDigits: 4 })} horas corridas = ${formatDuration(parsedDuration)}`}</p>
+            <Label htmlFor="schedule-duration">Duração · horas e minutos</Label>
+            <div className="schedule-duration-input-wrap"><Clock3 size={16} aria-hidden="true" /><Input id="schedule-duration" type="text" inputMode="text" placeholder="12:45 ou 00:38" value={form.duration} maxLength={100} onChange={event => setForm({ ...form, duration: event.target.value })} onBlur={() => { if (parsedDuration != null) setForm({ ...form, duration: formatDurationInput(parsedDuration) }); }} required aria-invalid={!!form.duration.trim() && parsedDuration == null} aria-describedby="schedule-duration-hint" /><span aria-hidden="true">h:min</span></div>
+            <p id="schedule-duration-hint" className="schedule-form-hint" role="status" aria-live="polite">{parsedDuration == null ? (form.duration.trim() ? "Duração inválida. Use HH:MM, com minutos de 00 a 59 e duração maior que zero." : "Digite horas:minutos. Ex.: 12:45 = 12 h 45 min; 00:38 = 38 min. Acima de 24 h: 28:00.") : `${formatElapsedDuration(parsedDuration)} de impressão · conversão automática`}</p>
           </div>
           <div>
             <Label htmlFor="schedule-notes">Observação <span className="schedule-optional">(opcional)</span></Label>

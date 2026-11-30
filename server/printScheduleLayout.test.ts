@@ -13,15 +13,16 @@ function cssRule(selector: string): string {
 describe("print schedule layout and controls", () => {
   it("keeps table columns driven by the persisted width model", () => {
     expect(schedule).toMatch(
-      /<colgroup>\s*\{\s*columnWidths\.map\(\s*\(width,\s*index\)\s*=>\s*<col\b[^>]*style=\{\{\s*width:\s*`\$\{width\}px`\s*\}\}/
+      /<colgroup>\s*\{\s*renderedColumnWidths\.map\(\s*\(width,\s*index\)\s*=>\s*<col\b[^>]*style=\{\{\s*width:\s*`\$\{width\}px`\s*\}\}/
     );
     expect(schedule).toMatch(
-      /style=\{\{\s*width:\s*`max\(100%,\s*\$\{columnWidths\.reduce\([\s\S]*?\)\}px\)`\s*\}\}/
+      /style=\{\{\s*width:\s*`max\(100%,\s*\$\{renderedColumnWidths\.reduce\([\s\S]*?\)\}px\)`\s*\}\}/
     );
     expect(schedule).toMatch(/localStorage\.getItem\(SCHEDULE_COLUMN_WIDTHS_KEY\)/);
-    expect(schedule).toMatch(
-      /stored\.length\s*===\s*DEFAULT_SCHEDULE_COLUMN_WIDTHS\.length[\s\S]*?stored\.every\(\(width,\s*index\)\s*=>\s*Number\.isFinite\(width\)\s*&&\s*width\s*>=\s*MIN_SCHEDULE_COLUMN_WIDTHS\[index\]\s*&&\s*width\s*<=\s*560\)/
-    );
+    expect(schedule).toContain("restoreScheduleColumnWidths(localStorage.getItem(SCHEDULE_COLUMN_WIDTHS_KEY), localStorage.getItem(LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY))");
+    expect(schedule).toContain("fitScheduleColumnWidths(columnWidths, tableViewportWidth)");
+    expect(schedule).toContain("observer.observe(view)");
+    expect(schedule).toContain("observer.disconnect()");
     expect(schedule).toMatch(/localStorage\.setItem\(SCHEDULE_COLUMN_WIDTHS_KEY,\s*JSON\.stringify\(columnWidths\)\)/);
     expect(schedule).toMatch(/useState<number\[]>\(readColumnWidths\)/);
     expect(schedule).toMatch(/\},\s*\[columnWidths\]\);/);
@@ -57,7 +58,7 @@ describe("print schedule layout and controls", () => {
     expect(schedule).not.toContain("<Check size={13} />");
   });
 
-  it("shows only product name and one elapsed-hours value", () => {
+  it("shows product and elapsed duration with the same typography, without decimals or duplicate subtext", () => {
     expect(schedule).toContain('const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração",');
     const productCell = schedule.match(/<div className="schedule-product">([\s\S]*?)<\/div><\/td>/)?.[1] ?? "";
     expect(productCell).toContain("<strong>{job.productName}</strong>");
@@ -65,27 +66,33 @@ describe("print schedule layout and controls", () => {
     expect(productCell).not.toContain("Planejada");
 
     const durationCell = schedule.match(/<div className="schedule-duration">([\s\S]*?)<\/div><\/td>/)?.[1] ?? "";
-    expect(durationCell).toMatch(/job\.durationMinutes \/ 60\)\.toLocaleString\("pt-BR"/);
-    expect(durationCell).toContain(" h</strong>");
+    expect(durationCell).toContain("formatElapsedDuration(job.durationMinutes)");
+    expect(durationCell).not.toContain("toLocaleString");
+    expect(cssRule(".schedule-product strong")).toContain("font-size:13px");
+    expect(cssRule(".schedule-product strong")).toBe(cssRule(".schedule-duration strong"));
     expect(durationCell).not.toContain("<small>");
   });
 
-  it("places weekday/date beside time and maps A1 to turquoise and P1S to lilac", () => {
+  it("shows only highlighted weekday and time, retaining full date in accessible metadata", () => {
     const dateCell = schedule.match(/function DateCell[\s\S]*?(?=\nfunction downloadFile)/)?.[0] ?? "";
     expect(dateCell).toMatch(/date\.toLocaleTimeString\("pt-BR"/);
-    expect(dateCell).toMatch(/weekday: "short"/);
-    expect(dateCell).toMatch(/month: "2-digit"/);
+    expect(dateCell).toMatch(/weekday: "long"/);
+    expect(dateCell).toContain('title={fullDate} aria-label={fullDate}');
+    expect(dateCell).not.toContain('month: "2-digit"');
+    expect(dateCell).toContain('className="schedule-weekday"');
     expect(cssRule(".schedule-date")).toMatch(/flex-direction\s*:\s*row/);
-    expect(cssRule(".schedule-date strong")).toMatch(/font-size\s*:\s*21px/);
+    expect(cssRule(".schedule-date .schedule-time")).toMatch(/font-size\s*:\s*20px/);
+    expect(cssRule(".schedule-date .schedule-weekday")).toContain("color:var(--schedule-accent)");
+    expect(cssRule(".schedule-date .schedule-weekday")).toContain("font-weight:800");
     expect(schedule).toContain('queue.printerId === "a1" ? "blue" : "violet"');
     expect(cssRule(".schedule-queue-a1")).toContain("--schedule-accent:#46e8ff;");
     expect(cssRule(".schedule-queue-p1s")).toContain("--schedule-accent:#c58bff;");
-    expect(cssRule("html.light .schedule-queue-a1")).toContain("--schedule-accent:#087b91;");
-    expect(cssRule("html.light .schedule-queue-p1s")).toContain("--schedule-accent:#7551c1;");
+    expect(cssRule('html .schedule-queue-a1[data-table-theme="light"]')).toContain("--schedule-accent:#087b91;");
+    expect(cssRule('html .schedule-queue-p1s[data-table-theme="light"]')).toContain("--schedule-accent:#7551c1;");
   });
 
   it("applies each printer palette to card surfaces, borders and add controls in both themes", () => {
-    for (const selector of [".schedule-queue-a1", ".schedule-queue-p1s", "html.light .schedule-queue-a1", "html.light .schedule-queue-p1s"]) {
+    for (const selector of [".schedule-queue-a1", ".schedule-queue-p1s", 'html .schedule-queue-a1[data-table-theme="light"]', 'html .schedule-queue-p1s[data-table-theme="light"]']) {
       const rule = cssRule(selector);
       for (const token of ["--schedule-card", "--schedule-surface", "--schedule-line", "--schedule-muted"]) {
         expect(rule).toContain(`${token}:`);
@@ -95,7 +102,7 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-queue-p1s")).toContain("--schedule-card:#211334;");
     expect(cssRule(".schedule-queue")).toContain("background:var(--schedule-card)");
     expect(cssRule(".schedule-start-panel")).toContain("background:var(--schedule-surface)");
-    expect(cssRule(".schedule-queue .schedule-queue-heading > button")).toContain("color:var(--schedule-accent)");
+    expect(cssRule(".schedule-queue .schedule-queue-actions .secondary-button")).toContain("color:var(--schedule-accent)");
   });
 
   it("binds the edit/add modal theme to the current printer, including printer changes", () => {
@@ -109,7 +116,7 @@ describe("print schedule layout and controls", () => {
     for (const prefix of ["", "html.light "]) {
       for (const printer of ["a1", "p1s"]) {
         const modal = cssRule(`${prefix}.schedule-dialog-${printer}`);
-        const queue = cssRule(`${prefix}.schedule-queue-${printer}`);
+        const queue = prefix ? cssRule(`html .schedule-queue-${printer}[data-table-theme="light"]`) : cssRule(`html .schedule-queue-${printer}[data-table-theme="dark"]`);
         expect(modal).not.toBe("");
         expect(modal).toBe(queue);
       }
@@ -137,6 +144,36 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-dialog .schedule-form input:focus-visible")).toContain("border-color:var(--schedule-accent)");
     expect(cssRule(".schedule-dialog .schedule-form")).toContain("min-width:0");
     expect(stylesheet).toMatch(/@media\s*\(max-width:480px\)\s*\{\s*\.schedule-dialog \.schedule-preview \{[^}]*flex-direction:column/);
+  });
+
+  it("keeps order compact without shrinking the drag and reorder controls", () => {
+    expect(cssRule(".schedule-order")).toContain("grid-template-columns:16px minmax(0,1fr)");
+    expect(cssRule(".schedule-order-arrows")).toContain("flex-direction:row");
+    expect(cssRule(".schedule-order-arrows button")).toContain("width:24px");
+    expect(cssRule(".schedule-table td:first-child")).toContain("padding-left:8px");
+  });
+
+  it("normalizes the duration input to HH:MM only after blur, with live interpretation and invalid state", () => {
+    expect(schedule).toContain("duration: formatDurationInput(job.durationMinutes)");
+    expect(schedule).toContain('placeholder="12:45 ou 00:38"');
+    expect(schedule).toContain('onBlur={() => { if (parsedDuration != null) setForm({ ...form, duration: formatDurationInput(parsedDuration) }); }}');
+    expect(schedule).toContain('aria-invalid={!!form.duration.trim() && parsedDuration == null}');
+    expect(schedule).toContain('role="status" aria-live="polite"');
+    expect(schedule).toContain("formatElapsedDuration(parsedDuration)");
+  });
+
+  it("offers independent persistent table themes without invoking the site's global toggle", () => {
+    expect(schedule).toContain("const tableTheme = tableThemes[printerId] ?? siteTheme");
+    expect(schedule).toContain("data-table-theme={tableTheme}");
+    expect(schedule).toContain("localStorage.setItem(SCHEDULE_TABLE_THEMES_KEY, JSON.stringify(tableThemes))");
+    expect(schedule).toContain('className="theme-toggle schedule-table-theme-toggle"');
+    expect(schedule).toContain('na planilha ${queue.name}');
+    expect(schedule).not.toContain("toggleTheme");
+    expect(schedule).not.toContain("document.documentElement.classList");
+    expect(cssRule(".schedule-table th")).toContain("font-weight:800");
+    expect(cssRule(".schedule-table th")).toContain("color:var(--schedule-accent)");
+    expect(cssRule('.schedule-queue[data-table-theme="dark"]')).toContain("--schedule-text:#f3eaff");
+    expect(cssRule('.schedule-queue[data-table-theme="light"]')).toContain("--schedule-text:#30223e");
   });
 
   it("gives edit/remove actions larger, distinct targets and keeps the add animation accessible", () => {
