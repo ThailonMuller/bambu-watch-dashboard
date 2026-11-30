@@ -58,8 +58,11 @@ describe("independent schedule table themes", () => {
     expect(restoreScheduleTableThemes(null)).toEqual({});
   });
   it("restores each printer independently using a key distinct from global theme", () => {
-    expect(restoreScheduleTableThemes('{"a1":"light","p1s":"dark"}')).toEqual({ a1: "light", p1s: "dark" });
+    expect(restoreScheduleTableThemes('{"a1":"light","a1-rosa":"dark","p1s":"dark"}')).toEqual({ a1: "light", "a1-rosa": "dark", p1s: "dark" });
     expect(SCHEDULE_TABLE_THEMES_KEY).not.toBe("theme");
+  });
+  it("keeps legacy A1 and P1S choices while allowing the new queue to follow the site theme", () => {
+    expect(restoreScheduleTableThemes('{"a1":"dark","p1s":"light"}')).toEqual({ a1: "dark", p1s: "light" });
   });
   it.each([null, "broken", "[]", '"dark"', "true", "12"])("rejects invalid stored shapes %s", value => {
     expect(restoreScheduleTableThemes(value)).toEqual({});

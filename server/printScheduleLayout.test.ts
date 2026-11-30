@@ -90,11 +90,13 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-date .schedule-time")).toMatch(/font-size\s*:\s*20px/);
     expect(cssRule(".schedule-date .schedule-weekday")).toContain("color:var(--schedule-accent)");
     expect(cssRule(".schedule-date .schedule-weekday")).toContain("font-weight:800");
-    expect(schedule).toContain('queue.printerId === "a1" ? "blue" : "violet"');
-    expect(cssRule(".schedule-queue-a1")).toContain("--schedule-accent:#46e8ff;");
-    expect(cssRule(".schedule-queue-p1s")).toContain("--schedule-accent:#c58bff;");
-    expect(cssRule('html .schedule-queue-a1[data-table-theme="light"]')).toContain("--schedule-accent:#087b91;");
-    expect(cssRule('html .schedule-queue-p1s[data-table-theme="light"]')).toContain("--schedule-accent:#7551c1;");
+    expect(schedule).toContain('queue.printerId === "a1-rosa" ? "pink" : queue.printerId === "p1s" ? "violet" : "blue"');
+    expect(cssRule(".schedule-queue-a1")).toContain("--schedule-accent:#76c9ff;");
+    expect(cssRule(".schedule-queue-a1-rosa")).toContain("--schedule-accent:#ff9dca;");
+    expect(cssRule(".schedule-queue-p1s")).toContain("--schedule-accent:#ce96ff;");
+    expect(cssRule('html .schedule-queue-a1[data-table-theme="light"]')).toContain("--schedule-accent:#1f5b85;");
+    expect(cssRule('html .schedule-queue-a1-rosa[data-table-theme="light"]')).toContain("--schedule-accent:#943260;");
+    expect(cssRule('html .schedule-queue-p1s[data-table-theme="light"]')).toContain("--schedule-accent:#6041a6;");
     const weekdayFormatter = schedule.match(/function formatWeekdayTime\(timestamp: number\): string \{[\s\S]*?\n\}/)?.[0] ?? "";
     expect(weekdayFormatter).toContain('weekday: "long"');
     expect(weekdayFormatter).toContain('toLocaleString("pt-BR"');
@@ -105,36 +107,72 @@ describe("print schedule layout and controls", () => {
     expect(schedule).toContain("Fim previsto <strong>");
   });
 
-  it("applies each printer palette to card surfaces, borders and add controls in both themes", () => {
-    for (const selector of [".schedule-queue-a1", ".schedule-queue-p1s", 'html .schedule-queue-a1[data-table-theme="light"]', 'html .schedule-queue-p1s[data-table-theme="light"]']) {
+  it("applies all three printer palettes to surfaces, borders, actions and row animation in both themes", () => {
+    for (const selector of [".schedule-queue-a1", ".schedule-queue-a1-rosa", ".schedule-queue-p1s", 'html .schedule-queue-a1[data-table-theme="light"]', 'html .schedule-queue-a1-rosa[data-table-theme="light"]', 'html .schedule-queue-p1s[data-table-theme="light"]']) {
       const rule = cssRule(selector);
       for (const token of ["--schedule-card", "--schedule-surface", "--schedule-line", "--schedule-muted"]) {
         expect(rule).toContain(`${token}:`);
       }
     }
-    expect(cssRule(".schedule-queue-a1")).toContain("--schedule-card:#10232e;");
+    expect(cssRule(".schedule-queue-a1")).toContain("--schedule-card:#112434;");
+    expect(cssRule(".schedule-queue-a1-rosa")).toContain("--schedule-card:#2d1525;");
     expect(cssRule(".schedule-queue-p1s")).toContain("--schedule-card:#211334;");
     expect(cssRule(".schedule-queue")).toContain("background:var(--schedule-card)");
     expect(cssRule(".schedule-start-panel")).toContain("background:var(--schedule-surface)");
     expect(cssRule(".schedule-queue .schedule-queue-actions .secondary-button")).toContain("color:var(--schedule-accent)");
+    expect(cssRule(".schedule-queue .schedule-table tbody tr.schedule-add-animation > td:first-child")).toContain("var(--schedule-accent)");
   });
 
   it("binds the edit/add modal theme to the current printer, including printer changes", () => {
-    expect(schedule).toContain('<DialogContent className={`schedule-dialog schedule-dialog-${form?.printerId === "a1" ? "a1" : "p1s"}`}');
+    expect(schedule).toContain('<DialogContent className={`schedule-dialog schedule-dialog-${form?.printerId ?? "a1"}`}');
     expect(schedule).toMatch(/id="schedule-printer" value=\{form\.printerId\}[\s\S]*?setForm\(\{ \.\.\.form, printerId, position, startAt:/);
     const restoreModal = schedule.slice(schedule.indexOf("<Dialog open={!!backupToImport}"));
     expect(restoreModal).not.toContain("schedule-dialog");
   });
 
+  it("keeps light palette text above 4.5:1 contrast on tinted headers and current rows, including hover", () => {
+    const rgb = (hex: string) => [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
+    const luminance = (color: number[]) => color.reduce((sum, channel, index) => sum + (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][index], 0);
+    const contrast = (first: number[], second: number[]) => {
+      const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+      return (high + 0.05) / (low + 0.05);
+    };
+    for (const printer of ["a1", "a1-rosa", "p1s"]) {
+      const palette = cssRule(`html .schedule-queue-${printer}[data-table-theme="light"]`);
+      const accent = rgb(palette.match(/--schedule-accent:(#[\da-f]{6})/)![1]);
+      const surface = rgb(palette.match(/--schedule-surface:(#[\da-f]{6})/)![1]);
+      for (const background of [surface, accent.map((channel, index) => channel * 0.1 + surface[index] * 0.9), accent.map(channel => channel * 0.22 + 0.78), accent.map(channel => channel * 0.28 + 0.72)]) {
+        expect(contrast(accent, background), printer).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("shares exactly the same printer palette between each modal and queue in both themes", () => {
     for (const prefix of ["", "html.light "]) {
-      for (const printer of ["a1", "p1s"]) {
+      for (const printer of ["a1", "a1-rosa", "p1s"]) {
         const modal = cssRule(`${prefix}.schedule-dialog-${printer}`);
         const queue = prefix ? cssRule(`html .schedule-queue-${printer}[data-table-theme="light"]`) : cssRule(`html .schedule-queue-${printer}[data-table-theme="dark"]`);
         expect(modal).not.toBe("");
         expect(modal).toBe(queue);
       }
     }
+  });
+
+  it("routes local storage, cross-tab updates and imported legacy backups through the lossless schedule migration", () => {
+    expect(schedule).toContain("migratePrintSchedule(parsed)");
+    expect(schedule).toContain("if (migrated) setSchedule(migrated)");
+    expect(schedule).toContain("setBackupToImport(migrated)");
+    expect(schedule).not.toContain("isPrintSchedule(parsed)");
+  });
+
+  it("keeps the four printer filters in a readable two-column mobile grid without breaking machine names", () => {
+    expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-filters \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+    expect(stylesheet).toMatch(/\.schedule-filters button \{[^}]*min-width:0;[^}]*white-space:nowrap;/);
+  });
+
+  it("uses the domain transfer logic before editing a moved job so manual current selections never become orphaned", () => {
+    expect(schedule).toContain("const transferred = form.id ? moveJob(current, form.id, form.printerId, position) : current");
+    expect(schedule).toContain("const queues = transferred.queues.map(queue =>");
   });
 
   it("scopes semantic tokens for fields, focus, preview and buttons to the schedule modal", () => {

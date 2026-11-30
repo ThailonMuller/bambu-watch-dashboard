@@ -1,8 +1,9 @@
 export const HOUR_MS = 3_600_000;
 export const SCHEDULE_STORAGE_KEY = "fr3d-print-schedule-v1";
 
+export type PrinterId = "a1" | "a1-rosa" | "p1s";
 export type PrintJob = { id: string; productName: string; durationMinutes: number; notes: string };
-export type PrinterQueue = { printerId: string; name: string; startAt: number; jobs: PrintJob[]; currentJobId?: string | null };
+export type PrinterQueue = { printerId: PrinterId; name: string; startAt: number; jobs: PrintJob[]; currentJobId?: string | null };
 export type PrintSchedule = { version: 1; queues: PrinterQueue[] };
 export type ScheduledPrintJob = PrintJob & { order: number; startAt: number; endAt: number };
 
@@ -128,19 +129,25 @@ export function moveJob(schedule: PrintSchedule, jobId: string, targetPrinterId:
 export function createSchedule(now = Date.now()): PrintSchedule {
   const startAt = Math.ceil(now / 60_000) * 60_000;
   return { version: 1, queues: [
-    { printerId: "a1", name: "A1", startAt, jobs: [] },
+    { printerId: "a1", name: "A1-Falcão", startAt, jobs: [] },
+    { printerId: "a1-rosa", name: "A1-Rosa", startAt, jobs: [] },
     { printerId: "p1s", name: "P1S", startAt, jobs: [] },
   ] };
 }
 
-export function isPrintSchedule(value: unknown): value is PrintSchedule {
+type ScheduleShape = { version: 1; queues: PrinterQueue[] };
+const CURRENT_PRINTER_IDS: readonly PrinterId[] = ["a1", "a1-rosa", "p1s"];
+const LEGACY_PRINTER_IDS: readonly PrinterId[] = ["a1", "p1s"];
+const PRINTER_NAMES: Record<PrinterId, string> = { a1: "A1-Falcão", "a1-rosa": "A1-Rosa", p1s: "P1S" };
+
+function hasValidScheduleShape(value: unknown, expectedPrinters: readonly PrinterId[]): value is ScheduleShape {
   if (!value || typeof value !== "object") return false;
-  const schedule = value as PrintSchedule;
-  if (schedule.version !== 1 || !Array.isArray(schedule.queues) || schedule.queues.length !== 2) return false;
+  const schedule = value as ScheduleShape;
+  if (schedule.version !== 1 || !Array.isArray(schedule.queues) || schedule.queues.length !== expectedPrinters.length) return false;
   const ids = new Set<string>();
-  const printerIds = new Set<string>();
+  const printerIds = new Set<PrinterId>();
   return schedule.queues.every(queue => {
-    if (!queue || !["a1", "p1s"].includes(queue.printerId) || printerIds.has(queue.printerId) || typeof queue.name !== "string" || !Number.isFinite(queue.startAt) || queue.startAt < 0 || queue.startAt > 8_000_000_000_000_000 || !Array.isArray(queue.jobs) || queue.jobs.length > 5000) return false;
+    if (!queue || !expectedPrinters.includes(queue.printerId) || printerIds.has(queue.printerId) || typeof queue.name !== "string" || !Number.isFinite(queue.startAt) || queue.startAt < 0 || queue.startAt > 8_000_000_000_000_000 || !Array.isArray(queue.jobs) || queue.jobs.length > 5000) return false;
     printerIds.add(queue.printerId);
     const validJobs = queue.jobs.every(job => {
       if (!job || typeof job.id !== "string" || !job.id || ids.has(job.id) || typeof job.productName !== "string" || !job.productName.trim() || job.productName.length > 200 || !Number.isInteger(job.durationMinutes) || job.durationMinutes <= 0 || job.durationMinutes > 5_256_000 || typeof job.notes !== "string" || job.notes.length > 2000) return false;
@@ -149,7 +156,34 @@ export function isPrintSchedule(value: unknown): value is PrintSchedule {
     });
     if (!validJobs) return false;
     return queue.currentJobId === undefined || queue.currentJobId === null || (typeof queue.currentJobId === "string" && queue.jobs.some(job => job.id === queue.currentJobId));
-  });
+  }) && printerIds.size === expectedPrinters.length;
+}
+
+/** Validates only the current three-queue format; use migratePrintSchedule for stored or imported data. */
+export function isPrintSchedule(value: unknown): value is PrintSchedule {
+  return hasValidScheduleShape(value, CURRENT_PRINTER_IDS);
+}
+
+/** Migrates version-1 two-printer data and canonicalizes names/order without changing existing jobs. */
+export function migratePrintSchedule(value: unknown): PrintSchedule | null {
+  if (isPrintSchedule(value)) {
+    const queuesById = new Map(value.queues.map(queue => [queue.printerId, queue]));
+    return {
+      version: 1,
+      queues: CURRENT_PRINTER_IDS.map(printerId => ({ ...queuesById.get(printerId)!, name: PRINTER_NAMES[printerId] })),
+    };
+  }
+  if (!hasValidScheduleShape(value, LEGACY_PRINTER_IDS)) return null;
+  const falcon = value.queues.find(queue => queue.printerId === "a1")!;
+  const p1s = value.queues.find(queue => queue.printerId === "p1s")!;
+  return {
+    version: 1,
+    queues: [
+      { ...falcon, name: PRINTER_NAMES.a1 },
+      { printerId: "a1-rosa", name: PRINTER_NAMES["a1-rosa"], startAt: falcon.startAt, jobs: [] },
+      { ...p1s, name: PRINTER_NAMES.p1s },
+    ],
+  };
 }
 
 export function toLocalDateTime(timestamp: number): string {

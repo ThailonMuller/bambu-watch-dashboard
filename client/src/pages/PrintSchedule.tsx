@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useTheme } from "@/contexts/ThemeContext";
 import { DEFAULT_SCHEDULE_COLUMN_WIDTHS, MIN_SCHEDULE_COLUMN_WIDTHS, SCHEDULE_COLUMN_WIDTHS_KEY, LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY, SCHEDULE_TABLE_THEMES_KEY, fitScheduleColumnWidths, restoreScheduleColumnWidths, restoreScheduleTableThemes, type ScheduleTableThemes } from "@/lib/printSchedulePreferences";
-import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, isPrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, selectCurrentPrint, startAtForPosition, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterQueue } from "../../../shared/printSchedule";
+import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, migratePrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, selectCurrentPrint, startAtForPosition, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterId, type PrinterQueue } from "../../../shared/printSchedule";
 
 const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração", "Início", "Término", "Observação", "Ações"];
 
@@ -28,7 +28,8 @@ function readSchedule(): { schedule: Schedule; error: string | null } {
     const saved = localStorage.getItem(SCHEDULE_STORAGE_KEY);
     if (!saved) return { schedule: createSchedule(), error: null };
     const parsed: unknown = JSON.parse(saved);
-    if (isPrintSchedule(parsed)) return { schedule: parsed, error: null };
+    const migrated = migratePrintSchedule(parsed);
+    if (migrated) return { schedule: migrated, error: null };
     return { schedule: createSchedule(), error: "O cronograma salvo não pôde ser validado. Os dados antigos foram preservados; importe um backup válido para continuar." };
   } catch {
     return { schedule: createSchedule(), error: "Não foi possível ler o armazenamento local. Os dados anteriores não serão sobrescritos." };
@@ -139,7 +140,8 @@ export default function PrintSchedule() {
       if (event.key !== SCHEDULE_STORAGE_KEY || !event.newValue) return;
       try {
         const parsed: unknown = JSON.parse(event.newValue);
-        if (isPrintSchedule(parsed)) setSchedule(parsed);
+        const migrated = migratePrintSchedule(parsed);
+        if (migrated) setSchedule(migrated);
       } catch { /* An invalid external write must not replace the current queue. */ }
     };
     window.addEventListener("storage", handler);
@@ -186,7 +188,8 @@ export default function PrintSchedule() {
     }
     const job: PrintJob = { id: form.id ?? crypto.randomUUID(), productName: form.productName.trim(), durationMinutes: parsedDuration, notes: form.notes.trim() };
     setSchedule(current => {
-      const queues = current.queues.map(queue => {
+      const transferred = form.id ? moveJob(current, form.id, form.printerId, position) : current;
+      const queues = transferred.queues.map(queue => {
         const nextJobs = queue.jobs.filter(item => item.id !== form.id);
         if (queue.printerId === form.printerId) {
           nextJobs.splice(Math.max(0, Math.min(nextJobs.length, position)), 0, job);
@@ -261,8 +264,9 @@ export default function PrintSchedule() {
     try {
       if (file.size > 10_000_000) throw new Error("Arquivo muito grande.");
       const parsed: unknown = JSON.parse(await file.text());
-      if (!isPrintSchedule(parsed)) throw new Error("Backup inválido.");
-      setBackupToImport(parsed);
+      const migrated = migratePrintSchedule(parsed);
+      if (!migrated) throw new Error("Backup inválido.");
+      setBackupToImport(migrated);
     } catch { toast.error("O arquivo não é um backup válido do cronograma FR3D."); }
     if (importRef.current) importRef.current.value = "";
   };
@@ -286,7 +290,7 @@ export default function PrintSchedule() {
     {computed.filter(queue => filter === "all" || queue.printerId === filter).map(queue => {
       const total = queue.jobs.reduce((sum, job) => sum + job.durationMinutes, 0);
       const disabled = !!initial.error && !!storageError;
-      const printerId = queue.printerId as "a1" | "p1s";
+      const printerId: PrinterId = queue.printerId;
       const tableTheme = tableThemes[printerId] ?? siteTheme;
       const currentPrint = selectCurrentPrint(queue, queue.scheduled, clockNow);
       const nextPrint = currentPrint ? null : queue.scheduled.find(job => job.startAt > clockNow) ?? null;
@@ -296,7 +300,7 @@ export default function PrintSchedule() {
         ? currentRemainingMs! > 0 ? `Faltam ${formatRemainingTime(currentRemainingMs!)}` : "Previsão ultrapassada"
         : nextPrint ? `Começa em ${formatRemainingTime(nextPrint.startAt - clockNow)}` : queue.jobs.length ? "Fila finalizada" : "Sem impressões planejadas";
       return <section className={`schedule-queue schedule-queue-${queue.printerId}`} data-table-theme={tableTheme} key={queue.printerId} aria-label={`Fila de impressão ${queue.name}`}>
-        <div className="schedule-queue-heading"><div className="schedule-machine"><div className={`printer-mark printer-mark-${queue.printerId === "a1" ? "blue" : "violet"}`}><Printer size={20} /></div><div><h3>{queue.name} <span>{queue.jobs.length} na fila</span></h3><p>Bambu Lab {queue.name} <span>·</span> {formatDuration(total, true)} de produção</p></div></div><div className="schedule-queue-actions"><button type="button" className="theme-toggle schedule-table-theme-toggle" onClick={() => setTableThemes(current => ({ ...current, [printerId]: tableTheme === "dark" ? "light" : "dark" }))} aria-label={`Ativar tema ${tableTheme === "dark" ? "claro" : "escuro"} na planilha ${queue.name}`} title={`Mudar somente esta planilha para tema ${tableTheme === "dark" ? "claro" : "escuro"}`}>{tableTheme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button><button className="secondary-button" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Adicionar impressão</button></div></div>
+        <div className="schedule-queue-heading"><div className="schedule-machine"><div className={`printer-mark printer-mark-${queue.printerId === "a1-rosa" ? "pink" : queue.printerId === "p1s" ? "violet" : "blue"}`}><Printer size={20} /></div><div><h3>{queue.name} <span>{queue.jobs.length} na fila</span></h3><p>Bambu Lab {queue.name} <span>·</span> {formatDuration(total, true)} de produção</p></div></div><div className="schedule-queue-actions"><button type="button" className="theme-toggle schedule-table-theme-toggle" onClick={() => setTableThemes(current => ({ ...current, [printerId]: tableTheme === "dark" ? "light" : "dark" }))} aria-label={`Ativar tema ${tableTheme === "dark" ? "claro" : "escuro"} na planilha ${queue.name}`} title={`Mudar somente esta planilha para tema ${tableTheme === "dark" ? "claro" : "escuro"}`}>{tableTheme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button><button className="secondary-button" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Adicionar impressão</button></div></div>
         <div className="schedule-start-panel">
           <div className="schedule-current-progress">
             <div className="schedule-current-heading">
@@ -379,7 +383,7 @@ export default function PrintSchedule() {
     })}
     <div className="schedule-local-note"><LockKeyhole size={16} /><div><strong>{storageError ? "Armazenamento requer atenção" : lastSaved ? "Alterações salvas neste navegador" : "Controle local"}</strong><p>O cronograma é um planejamento manual; não inicia impressões nem altera a telemetria. Os dados ficam neste navegador, sem sincronização entre dispositivos. Exporte um backup para preservar suas filas.</p></div>{!storageError && <CheckCircle2 size={16} />}</div>
     <Dialog open={!!form} onOpenChange={open => { if (!open) setForm(null); }}>
-      <DialogContent className={`schedule-dialog schedule-dialog-${form?.printerId === "a1" ? "a1" : "p1s"}`}>
+      <DialogContent className={`schedule-dialog schedule-dialog-${form?.printerId ?? "a1"}`}>
         <DialogHeader>
           <DialogTitle>{form?.id ? "Editar impressão" : "Nova impressão"}</DialogTitle>
           <DialogDescription>Informe obrigatoriamente a data e o horário de início. A posição e a duração servem de base para recalcular a fila sem sobreposições.</DialogDescription>

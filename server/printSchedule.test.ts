@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, HOUR_MS, isPrintSchedule, moveJob, parseDuration, selectCurrentPrint, startAtForPosition, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
+import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, HOUR_MS, isPrintSchedule, migratePrintSchedule, moveJob, parseDuration, selectCurrentPrint, startAtForPosition, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
 
 const job = (id: string, durationMinutes: number): PrintJob => ({ id, productName: `Produto ${id}`, durationMinutes, notes: "PLA rosa" });
 const base = Date.UTC(2026, 10, 23, 11);
@@ -7,8 +7,13 @@ const base = Date.UTC(2026, 10, 23, 11);
 function fixture() {
   const schedule = createSchedule(base);
   schedule.queues[0].jobs = [job("first", 1680), job("second", 150), job("third", 60)];
-  schedule.queues[1].jobs = [job("other", 30)];
+  schedule.queues.find(queue => queue.printerId === "p1s")!.jobs = [job("other", 30)];
   return schedule;
+}
+
+function legacyFixture() {
+  const schedule = fixture();
+  return { ...schedule, queues: schedule.queues.filter(queue => queue.printerId !== "a1-rosa") };
 }
 
 describe("print schedule duration", () => {
@@ -82,7 +87,7 @@ describe("print schedule chaining", () => {
     const schedule = fixture();
     schedule.queues[0].startAt += 3_600_000;
     expect(calculateQueue(schedule.queues[0])[0].startAt).toBe(base + 3_600_000);
-    expect(calculateQueue(schedule.queues[1])[0].startAt).toBe(base);
+    expect(calculateQueue(schedule.queues.find(queue => queue.printerId === "p1s")!)[0].startAt).toBe(base);
   });
   it("provides the current chained start for each insertion position", () => {
     const queue = fixture().queues[0];
@@ -112,9 +117,9 @@ describe("print schedule chaining", () => {
   it("transfers jobs across printers and recalculates both queues", () => {
     const schedule = moveJob(fixture(), "first", "p1s", 1);
     expect(schedule.queues[0].jobs.map(item => item.id)).toEqual(["second", "third"]);
-    expect(schedule.queues[1].jobs.map(item => item.id)).toEqual(["other", "first"]);
+    expect(schedule.queues.find(queue => queue.printerId === "p1s")?.jobs.map(item => item.id)).toEqual(["other", "first"]);
     expect(calculateQueue(schedule.queues[0])[1].startAt).toBe(base + 150 * 60_000);
-    expect(calculateQueue(schedule.queues[1])[1].startAt).toBe(base + 30 * 60_000);
+    expect(calculateQueue(schedule.queues.find(queue => queue.printerId === "p1s")!)[1].startAt).toBe(base + 30 * 60_000);
   });
   it("automatically selects the job whose scheduled interval contains now", () => {
     const queue = fixture().queues[0];
@@ -137,7 +142,7 @@ describe("print schedule chaining", () => {
     schedule.queues[0].currentJobId = "first";
     const moved = moveJob(schedule, "first", "p1s", 1);
     expect(moved.queues[0].currentJobId).toBeNull();
-    expect(moved.queues[1].currentJobId).toBe("first");
+    expect(moved.queues.find(queue => queue.printerId === "p1s")?.currentJobId).toBe("first");
   });
   it("removal closes gaps", () => {
     const schedule = fixture();
@@ -158,6 +163,14 @@ describe("print schedule chaining", () => {
 });
 
 describe("print schedule persistence", () => {
+  it("creates the three named queues in stable order with independent empty work lists", () => {
+    const schedule = createSchedule(base);
+    expect(schedule.queues.map(queue => [queue.printerId, queue.name])).toEqual([
+      ["a1", "A1-Falcão"], ["a1-rosa", "A1-Rosa"], ["p1s", "P1S"],
+    ]);
+    expect(schedule.queues.every(queue => queue.startAt === base && queue.jobs.length === 0)).toBe(true);
+  });
+
   it("accepts valid backups and preserves timestamps and notes", () => {
     const parsed = JSON.parse(JSON.stringify(fixture()));
     expect(isPrintSchedule(parsed)).toBe(true);
@@ -169,22 +182,39 @@ describe("print schedule persistence", () => {
     expect(isPrintSchedule({ version: 1, queues: [] })).toBe(false);
     const negative = fixture(); negative.queues[0].jobs[0].durationMinutes = -30;
     expect(isPrintSchedule(negative)).toBe(false);
-    const duplicates = fixture(); duplicates.queues[1].jobs[0].id = "first";
+    const duplicates = fixture(); duplicates.queues.find(queue => queue.printerId === "p1s")!.jobs[0].id = "first";
     expect(isPrintSchedule(duplicates)).toBe(false);
     const duplicatePrinters = fixture(); duplicatePrinters.queues[1].printerId = "a1";
     expect(isPrintSchedule(duplicatePrinters)).toBe(false);
   });
-  it("accepts legacy queues and valid current selections, rejecting orphan references", () => {
-    const legacy = JSON.parse(JSON.stringify(fixture()));
-    expect(isPrintSchedule(legacy)).toBe(true);
-    const selected = fixture(); selected.queues[0].currentJobId = "second";
+  it("migrates two-queue schedules and backups without moving or duplicating existing jobs", () => {
+    const legacy = JSON.parse(JSON.stringify(legacyFixture()));
+    expect(isPrintSchedule(legacy)).toBe(false);
+    const migrated = migratePrintSchedule(legacy)!;
+    expect(isPrintSchedule(migrated)).toBe(true);
+    expect(migrated.queues.map(queue => [queue.printerId, queue.name])).toEqual([
+      ["a1", "A1-Falcão"], ["a1-rosa", "A1-Rosa"], ["p1s", "P1S"],
+    ]);
+    expect(migrated.queues[0].jobs).toEqual(legacy.queues[0].jobs);
+    expect(migrated.queues[1].jobs).toEqual([]);
+    expect(migrated.queues[1].startAt).toBe(legacy.queues.find((queue: { printerId: string }) => queue.printerId === "a1")?.startAt);
+    expect(migrated.queues[2].jobs).toEqual(legacy.queues.find((queue: { printerId: string }) => queue.printerId === "p1s")?.jobs);
+  });
+
+  it("preserves manual current selections through migration and validates current, none, and orphan references", () => {
+    const selectedLegacy = legacyFixture(); selectedLegacy.queues[0].currentJobId = "second";
+    const migratedSelected = migratePrintSchedule(JSON.parse(JSON.stringify(selectedLegacy)))!;
+    expect(isPrintSchedule(migratedSelected)).toBe(true);
+    expect(migratedSelected.queues[0].currentJobId).toBe("second");
+    const selected = fixture(); selected.queues[2].currentJobId = "other";
     expect(isPrintSchedule(JSON.parse(JSON.stringify(selected)))).toBe(true);
-    const none = fixture(); none.queues[0].currentJobId = null;
+    const none = fixture(); none.queues[2].currentJobId = null;
     expect(isPrintSchedule(JSON.parse(JSON.stringify(none)))).toBe(true);
     const orphan = JSON.parse(JSON.stringify(fixture())); orphan.queues[0].currentJobId = "missing";
     expect(isPrintSchedule(orphan)).toBe(false);
     const invalidType = JSON.parse(JSON.stringify(fixture())); invalidType.queues[0].currentJobId = 2;
     expect(isPrintSchedule(invalidType)).toBe(false);
+    expect(migratePrintSchedule({ version: 1, queues: [] })).toBeNull();
   });
   it("converts UTC timestamps to a reversible local datetime input", () => {
     expect(new Date(toLocalDateTime(base)).getTime()).toBe(base);

@@ -1,3 +1,5 @@
+import type { PrinterId } from "../../../shared/printSchedule";
+
 export const SCHEDULE_COLUMN_WIDTHS_KEY = "fr3d-print-schedule-column-widths-v2";
 export const LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY = "fr3d-print-schedule-column-widths-v1";
 export const SCHEDULE_TABLE_THEMES_KEY = "fr3d-print-schedule-table-themes-v1";
@@ -6,7 +8,7 @@ export const MIN_SCHEDULE_COLUMN_WIDTHS = [76, 120, 112, 165, 165, 80, 100];
 const LEGACY_DEFAULTS = [92, 200, 148, 260, 260, 90, 110];
 
 export type ScheduleTableTheme = "light" | "dark";
-export type ScheduleTableThemes = Partial<Record<"a1" | "p1s", ScheduleTableTheme>>;
+export type ScheduleTableThemes = Partial<Record<PrinterId, ScheduleTableTheme>>;
 
 function parseJson(value: string | null): unknown {
   try { return JSON.parse(value ?? "null"); } catch { return null; }
@@ -41,7 +43,7 @@ export function restoreScheduleTableThemes(value: string | null): ScheduleTableT
   const parsed = parseJson(value);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
   const result: ScheduleTableThemes = {};
-  for (const printer of ["a1", "p1s"] as const) {
+  for (const printer of ["a1", "a1-rosa", "p1s"] as const) {
     const theme = (parsed as Record<string, unknown>)[printer];
     if (theme === "light" || theme === "dark") result[printer] = theme;
   }
