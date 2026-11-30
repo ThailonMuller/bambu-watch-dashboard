@@ -1141,7 +1141,7 @@ html.light .schedule-dialog-p1s, html.light .schedule-queue-p1s:not([data-table-
 .schedule-current-auto { flex:0 0 auto; padding:5px 8px; border:1px solid var(--schedule-line); border-radius:7px; background:var(--schedule-card); color:var(--schedule-accent); font-size:10px; font-weight:700; }
 .schedule-current-auto:hover { border-color:var(--schedule-accent); }
 .schedule-progress-line { display:flex; align-items:stretch; flex-direction:column; gap:6px; margin:9px 0 0 28px; }
-.schedule-progress-track { display:block; width:100%; flex:0 0 auto; min-width:40px; height:9px; overflow:hidden; border:1px solid color-mix(in srgb,var(--schedule-accent) 25%,var(--schedule-line)); border-radius:99px; background:color-mix(in srgb,var(--schedule-card) 82%,var(--schedule-line)); }
+.schedule-progress-track { display:block; width:100%; flex:0 0 auto; min-width:40px; height:18px; overflow:hidden; border:1px solid color-mix(in srgb,var(--schedule-accent) 25%,var(--schedule-line)); border-radius:99px; background:color-mix(in srgb,var(--schedule-card) 82%,var(--schedule-line)); }
 .schedule-progress-track > span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,color-mix(in srgb,var(--schedule-accent) 70%,white),var(--schedule-accent)); transition:width 400ms linear; }
 .schedule-progress-line > strong { align-self:flex-end; flex:0 0 auto; color:var(--schedule-accent); font-family:'DM Mono',monospace; font-size:14px; font-weight:800; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .schedule-progress-line > strong.is-overdue { color:#ef6685; }

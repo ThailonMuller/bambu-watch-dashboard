@@ -63,7 +63,9 @@ describe("print schedule layout and controls", () => {
   });
 
   it("shows product and elapsed duration with the same typography, without decimals or duplicate subtext", () => {
-    expect(schedule).toContain('const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração",');
+    expect(schedule).toContain('const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração", "Início", "Término", "Observação", "Ações"]');
+    expect(schedule).not.toContain("Início · dia e hora");
+    expect(schedule).not.toContain("Término · dia e hora");
     const productCell = schedule.match(/<div className="schedule-product">([\s\S]*?)<\/div><\/td>/)?.[1] ?? "";
     expect(productCell).toContain("<strong>{job.productName}</strong>");
     expect(productCell).not.toContain("<small>");

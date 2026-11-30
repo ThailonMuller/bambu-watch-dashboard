@@ -77,7 +77,7 @@ describe("current print progress and manual selection", () => {
     expect(cssRule(".schedule-current-progress")).toContain("min-width:0");
     expect(cssRule(".schedule-progress-line")).toContain("flex-direction:column");
     expect(cssRule(".schedule-progress-track")).toContain("border-radius:99px");
-    expect(cssRule(".schedule-progress-track")).toContain("height:9px");
+    expect(cssRule(".schedule-progress-track")).toContain("height:18px");
     expect(cssRule(".schedule-progress-track")).toContain("width:100%");
     expect(cssRule(".schedule-progress-track > span")).toContain("transition:width 400ms linear");
     expect(stylesheet).toMatch(/@media\s*\(max-width:600px\)[\s\S]*?\.schedule-current-progress\s*\{[^}]*flex-basis:100%/);
