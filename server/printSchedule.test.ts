@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, HOUR_MS, isPrintSchedule, moveJob, parseDuration, startAtForPosition, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
+import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, HOUR_MS, isPrintSchedule, moveJob, parseDuration, selectCurrentPrint, startAtForPosition, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
 
 const job = (id: string, durationMinutes: number): PrintJob => ({ id, productName: `Produto ${id}`, durationMinutes, notes: "PLA rosa" });
 const base = Date.UTC(2026, 10, 23, 11);
@@ -56,6 +56,7 @@ describe("print schedule duration", () => {
     expect(formatElapsedDuration(1680)).toBe("28 h");
     expect(formatElapsedDuration(5_256_000)).toBe("87600 h");
   });
+  it.each([[3_600_000, "1 h 0 min 0 s"], [3_661_000, "1 h 1 min 1 s"], [61_000, "1 min 1 s"], [1, "1 s"], [0, "0 s"], [-1000, "0 s"], [Number.NaN, "0 s"]])("formats a remaining time of %s ms", (ms, expected) => expect(formatRemainingTime(Number(ms))).toBe(expected));
 });
 
 describe("print schedule chaining", () => {
@@ -115,6 +116,29 @@ describe("print schedule chaining", () => {
     expect(calculateQueue(schedule.queues[0])[1].startAt).toBe(base + 150 * 60_000);
     expect(calculateQueue(schedule.queues[1])[1].startAt).toBe(base + 30 * 60_000);
   });
+  it("automatically selects the job whose scheduled interval contains now", () => {
+    const queue = fixture().queues[0];
+    const scheduled = calculateQueue(queue);
+    expect(selectCurrentPrint(queue, scheduled, base - 1)).toBeNull();
+    expect(selectCurrentPrint(queue, scheduled, base)?.id).toBe("first");
+    expect(selectCurrentPrint(queue, scheduled, scheduled[0].endAt - 1)?.id).toBe("first");
+    expect(selectCurrentPrint(queue, scheduled, scheduled[0].endAt)?.id).toBe("second");
+    expect(selectCurrentPrint(queue, scheduled, scheduled[2].endAt)).toBeNull();
+  });
+  it("allows a manual current selection and an explicit none to override automatic detection", () => {
+    const queue = fixture().queues[0];
+    const scheduled = calculateQueue(queue);
+    expect(selectCurrentPrint({ currentJobId: "third" }, scheduled, base)?.id).toBe("third");
+    expect(selectCurrentPrint({ currentJobId: null }, scheduled, base)).toBeNull();
+    expect(selectCurrentPrint({}, scheduled, base)?.id).toBe("first");
+  });
+  it("moves a manually selected current job with it to another printer", () => {
+    const schedule = fixture();
+    schedule.queues[0].currentJobId = "first";
+    const moved = moveJob(schedule, "first", "p1s", 1);
+    expect(moved.queues[0].currentJobId).toBeNull();
+    expect(moved.queues[1].currentJobId).toBe("first");
+  });
   it("removal closes gaps", () => {
     const schedule = fixture();
     schedule.queues[0].jobs.splice(1, 1);
@@ -149,6 +173,18 @@ describe("print schedule persistence", () => {
     expect(isPrintSchedule(duplicates)).toBe(false);
     const duplicatePrinters = fixture(); duplicatePrinters.queues[1].printerId = "a1";
     expect(isPrintSchedule(duplicatePrinters)).toBe(false);
+  });
+  it("accepts legacy queues and valid current selections, rejecting orphan references", () => {
+    const legacy = JSON.parse(JSON.stringify(fixture()));
+    expect(isPrintSchedule(legacy)).toBe(true);
+    const selected = fixture(); selected.queues[0].currentJobId = "second";
+    expect(isPrintSchedule(JSON.parse(JSON.stringify(selected)))).toBe(true);
+    const none = fixture(); none.queues[0].currentJobId = null;
+    expect(isPrintSchedule(JSON.parse(JSON.stringify(none)))).toBe(true);
+    const orphan = JSON.parse(JSON.stringify(fixture())); orphan.queues[0].currentJobId = "missing";
+    expect(isPrintSchedule(orphan)).toBe(false);
+    const invalidType = JSON.parse(JSON.stringify(fixture())); invalidType.queues[0].currentJobId = 2;
+    expect(isPrintSchedule(invalidType)).toBe(false);
   });
   it("converts UTC timestamps to a reversible local datetime input", () => {
     expect(new Date(toLocalDateTime(base)).getTime()).toBe(base);

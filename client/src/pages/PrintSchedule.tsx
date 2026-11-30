@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useTheme } from "@/contexts/ThemeContext";
 import { DEFAULT_SCHEDULE_COLUMN_WIDTHS, MIN_SCHEDULE_COLUMN_WIDTHS, SCHEDULE_COLUMN_WIDTHS_KEY, LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY, SCHEDULE_TABLE_THEMES_KEY, fitScheduleColumnWidths, restoreScheduleColumnWidths, restoreScheduleTableThemes, type ScheduleTableThemes } from "@/lib/printSchedulePreferences";
-import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, isPrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, startAtForPosition, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterQueue } from "../../../shared/printSchedule";
+import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, isPrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, selectCurrentPrint, startAtForPosition, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterQueue } from "../../../shared/printSchedule";
 
 const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração", "Início · dia e hora", "Término · dia e hora", "Observação", "Ações"];
 
@@ -68,6 +68,7 @@ export default function PrintSchedule() {
   const [startDrafts, setStartDrafts] = useState<Record<string, string>>({});
   const [columnWidths, setColumnWidths] = useState<number[]>(readColumnWidths);
   const [animatingJobId, setAnimatingJobId] = useState<string | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const importRef = useRef<HTMLInputElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const [tableViewportWidth, setTableViewportWidth] = useState(0);
@@ -81,6 +82,11 @@ export default function PrintSchedule() {
     const observer = new ResizeObserver(([entry]) => setTableViewportWidth(Math.max(0, Math.floor(entry.contentRect.width) - 2)));
     observer.observe(view);
     return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -199,10 +205,19 @@ export default function PrintSchedule() {
     toast.success("Ordem atualizada", { description: "Os horários de toda a fila foram ajustados." });
   };
   const deleteJob = (queue: PrinterQueue, job: PrintJob, index: number) => {
-    setSchedule(current => ({ ...current, queues: current.queues.map(item => item.printerId === queue.printerId ? { ...item, jobs: item.jobs.filter(entry => entry.id !== job.id) } : item) }));
+    const restoreManualSelection = queue.currentJobId === job.id;
+    setSchedule(current => ({ ...current, queues: current.queues.map(item => {
+      if (item.printerId !== queue.printerId) return item;
+      const jobs = item.jobs.filter(entry => entry.id !== job.id);
+      if (item.currentJobId !== job.id) return { ...item, jobs };
+      const nextQueue = { ...item, jobs };
+      delete nextQueue.currentJobId;
+      return nextQueue;
+    }) }));
     toast.success("Impressão removida. Fila recalculada.", { action: { label: "Desfazer", onClick: () => setSchedule(current => ({ ...current, queues: current.queues.map(item => {
       if (item.printerId !== queue.printerId || item.jobs.some(entry => entry.id === job.id)) return item;
-      const jobs = [...item.jobs]; jobs.splice(Math.min(index, jobs.length), 0, job); return { ...item, jobs };
+      const jobs = [...item.jobs]; jobs.splice(Math.min(index, jobs.length), 0, job);
+      return { ...item, jobs, ...(restoreManualSelection ? { currentJobId: job.id } : {}) };
     }) })) } });
   };
   const setStart = (printerId: string, value: string) => {
@@ -211,6 +226,19 @@ export default function PrintSchedule() {
     setSchedule(current => ({ ...current, queues: current.queues.map(queue => queue.printerId === printerId ? { ...queue, startAt } : queue) }));
     setStartDrafts(current => Object.fromEntries(Object.entries(current).filter(([key]) => key !== printerId && !key.startsWith(`${printerId}:`))));
     toast.success("Início da fila atualizado", { description: "Todas as impressões desta máquina foram reajustadas." });
+  };
+  const setCurrentPrint = (printerId: string, jobId: string, selected: boolean) => {
+    setSchedule(current => ({ ...current, queues: current.queues.map(queue => queue.printerId === printerId ? { ...queue, currentJobId: selected ? jobId : null } : queue) }));
+    toast.success(selected ? "Impressão atualizada" : "Impressão atual desmarcada");
+  };
+  const resumeAutomaticCurrentPrint = (printerId: string) => {
+    setSchedule(current => ({ ...current, queues: current.queues.map(queue => {
+      if (queue.printerId !== printerId) return queue;
+      const automaticQueue = { ...queue };
+      delete automaticQueue.currentJobId;
+      return automaticQueue;
+    }) }));
+    toast.success("Detecção automática retomada");
   };
   const startColumnResize = (index: number, event: React.PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
@@ -263,9 +291,32 @@ export default function PrintSchedule() {
       const disabled = !!initial.error && !!storageError;
       const printerId = queue.printerId as "a1" | "p1s";
       const tableTheme = tableThemes[printerId] ?? siteTheme;
+      const currentPrint = selectCurrentPrint(queue, queue.scheduled, clockNow);
+      const nextPrint = currentPrint ? null : queue.scheduled.find(job => job.startAt > clockNow) ?? null;
+      const currentRemainingMs = currentPrint ? currentPrint.endAt - clockNow : null;
+      const progressPercent = currentPrint ? Math.max(0, Math.min(100, ((clockNow - currentPrint.startAt) / (currentPrint.endAt - currentPrint.startAt)) * 100)) : 0;
+      const countdownLabel = currentPrint
+        ? currentRemainingMs! > 0 ? `Faltam ${formatRemainingTime(currentRemainingMs!)}` : "Previsão ultrapassada"
+        : nextPrint ? `Começa em ${formatRemainingTime(nextPrint.startAt - clockNow)}` : queue.jobs.length ? "Fila finalizada" : "Sem impressões planejadas";
       return <section className={`schedule-queue schedule-queue-${queue.printerId}`} data-table-theme={tableTheme} key={queue.printerId} aria-label={`Fila de impressão ${queue.name}`}>
         <div className="schedule-queue-heading"><div className="schedule-machine"><div className={`printer-mark printer-mark-${queue.printerId === "a1" ? "blue" : "violet"}`}><Printer size={20} /></div><div><h3>{queue.name} <span>{queue.jobs.length} na fila</span></h3><p>Bambu Lab {queue.name} <span>·</span> {formatDuration(total, true)} de produção</p></div></div><div className="schedule-queue-actions"><button type="button" className="theme-toggle schedule-table-theme-toggle" onClick={() => setTableThemes(current => ({ ...current, [printerId]: tableTheme === "dark" ? "light" : "dark" }))} aria-label={`Ativar tema ${tableTheme === "dark" ? "claro" : "escuro"} na planilha ${queue.name}`} title={`Mudar somente esta planilha para tema ${tableTheme === "dark" ? "claro" : "escuro"}`}>{tableTheme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button><button className="secondary-button" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Adicionar impressão</button></div></div>
-        <div className="schedule-start-panel"><div><CalendarClock size={17} /><div><strong>Início da fila</strong><small>Este horário é a referência para todas as impressões.</small></div></div><div className="schedule-start-controls"><input type="datetime-local" aria-label={`Início da fila ${queue.name}`} value={startDrafts[queue.printerId] ?? toLocalDateTime(queue.startAt)} required disabled={disabled} onChange={event => setStartDrafts(current => ({ ...current, [queue.printerId]: event.target.value }))} /><Button variant="outline" size="sm" disabled={disabled || startDrafts[queue.printerId] === undefined} onClick={() => setStart(queue.printerId, startDrafts[queue.printerId])}>Aplicar início</Button><button className="schedule-now" title="Definir início da fila para agora" disabled={disabled} onClick={() => setStart(queue.printerId, toLocalDateTime(Date.now()))}><RotateCcw size={13} /> Agora</button></div></div>
+        <div className="schedule-start-panel">
+          <div className="schedule-current-progress">
+            <div className="schedule-current-heading">
+              <Clock3 size={18} aria-hidden="true" />
+              <div>
+                <strong>{currentPrint ? "Impressão atual" : nextPrint ? "Próxima impressão" : "Nenhuma impressão em andamento"}</strong>
+                <small>{currentPrint?.productName ?? nextPrint?.productName ?? (queue.jobs.length ? "Fila finalizada" : "Fila vazia")}</small>
+              </div>
+              {queue.currentJobId !== undefined && <button type="button" className="schedule-current-auto" onClick={() => resumeAutomaticCurrentPrint(queue.printerId)} title="Voltar a identificar automaticamente pelo horário">Automático</button>}
+            </div>
+            <div className="schedule-progress-line">
+              <div className="schedule-progress-track" role="progressbar" aria-label={`Progresso de ${currentPrint?.productName ?? nextPrint?.productName ?? `fila ${queue.name}`}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPercent)} aria-valuetext={countdownLabel}><span style={{ width: `${progressPercent}%` }} /></div>
+              <strong className={currentPrint && currentRemainingMs! <= 0 ? "is-overdue" : ""}>{countdownLabel}</strong>
+            </div>
+          </div>
+          <div className="schedule-start-controls"><input type="datetime-local" aria-label={`Início da fila ${queue.name}`} value={startDrafts[queue.printerId] ?? toLocalDateTime(queue.startAt)} required disabled={disabled} onChange={event => setStartDrafts(current => ({ ...current, [queue.printerId]: event.target.value }))} /><Button variant="outline" size="sm" disabled={disabled || startDrafts[queue.printerId] === undefined} onClick={() => setStart(queue.printerId, startDrafts[queue.printerId])}>Aplicar início</Button><button className="schedule-now" title="Definir início da fila para agora" disabled={disabled} onClick={() => setStart(queue.printerId, toLocalDateTime(Date.now()))}><RotateCcw size={13} /> Agora</button></div>
+        </div>
         <div className="schedule-table-scroll" aria-label={`Tabela de impressões ${queue.name}`}>
           <table className="schedule-table" style={{ width: `max(100%, ${renderedColumnWidths.reduce((sum, width) => sum + width, 0)}px)` }}>
             <colgroup>{renderedColumnWidths.map((width, index) => <col key={index} style={{ width: `${width}px` }} />)}</colgroup>
@@ -303,19 +354,21 @@ export default function PrintSchedule() {
                 const rowClassName = [
                   dragged?.jobId === job.id ? "is-dragging" : "",
                   dropTarget === job.id ? "is-drop-target" : "",
+                  currentPrint?.id === job.id ? "is-current" : "",
                   animatingJobId === job.id ? "schedule-add-animation" : "",
                 ].filter(Boolean).join(" ");
                 return (
                   <tr
                     key={job.id}
                     className={rowClassName}
+                    aria-current={currentPrint?.id === job.id ? "true" : undefined}
                     onDragOver={event => { if (!dragged || disabled) return; event.preventDefault(); setDropTarget(job.id); }}
                     onDrop={event => { event.preventDefault(); onDrop(queue.printerId, index, job.id); }}
                   >
                     <td><div className="schedule-order"><button className="schedule-grip" draggable={!disabled} aria-label={`Arrastar ${job.productName}`} title="Arraste para mudar a ordem ou transferir de impressora" onDragStart={event => { event.dataTransfer.setData("text/plain", job.id); event.dataTransfer.effectAllowed = "move"; setDragged({ jobId: job.id, printerId: queue.printerId }); }} onDragEnd={() => { setDragged(null); setDropTarget(null); }}><GripVertical size={18} /></button><b>{String(job.order).padStart(2, "0")}</b><span className="schedule-order-arrows"><button disabled={disabled || index === 0} onClick={() => reorder(job.id, queue.printerId, index - 1)} aria-label={`Mover ${job.productName} para cima`}><ArrowUp size={12} /></button><button disabled={disabled || index === queue.jobs.length - 1} onClick={() => reorder(job.id, queue.printerId, index + 1)} aria-label={`Mover ${job.productName} para baixo`}><ArrowDown size={12} /></button></span></div></td>
-                    <td><div className="schedule-product"><strong>{job.productName}</strong></div></td>
+                    <td><div className="schedule-product"><strong>{job.productName}</strong><label className="schedule-current-checkbox" title="Confirmar qual impressão está ativa nesta máquina"><input type="checkbox" checked={currentPrint?.id === job.id} disabled={disabled} aria-label={`Impressão atual: ${job.productName}`} onChange={event => setCurrentPrint(queue.printerId, job.id, event.currentTarget.checked)} /><span>Atual</span></label></div></td>
                     <td><div className="schedule-duration"><strong>{formatElapsedDuration(job.durationMinutes)}</strong></div></td>
-                    <td><div className="schedule-start-cell"><button type="button" className="schedule-start-display" onClick={() => openEdit(queue, job, index)} aria-label={`Editar horário de início ${job.productName}`} disabled={disabled} title="Editar data, horário e detalhes da impressão"><DateCell timestamp={job.startAt} /></button>{index > 0 && <span className="schedule-linked"><Link2 size={10} /> após #{String(index).padStart(2, "0")}</span>}</div></td>
+                    <td><button type="button" className="schedule-start-display" onClick={() => openEdit(queue, job, index)} aria-label={`Editar horário de início ${job.productName}`} disabled={disabled} title="Editar data, horário e detalhes da impressão"><DateCell timestamp={job.startAt} /></button></td>
                     <td><DateCell timestamp={job.endAt} /></td>
                     <td><p className="schedule-notes">{job.notes || <span>Sem observação</span>}</p></td>
                     <td><div className="schedule-row-actions"><button disabled={disabled} className="icon-button schedule-edit" onClick={() => openEdit(queue, job, index)} aria-label={`Editar ${job.productName}`} title="Editar impressão"><Pencil size={18} /></button><button disabled={disabled} className="icon-button schedule-delete" onClick={() => deleteJob(queue, job, index)} aria-label={`Remover ${job.productName}`} title="Remover impressão"><Trash2 size={18} /></button></div></td>

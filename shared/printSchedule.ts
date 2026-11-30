@@ -2,7 +2,7 @@ export const HOUR_MS = 3_600_000;
 export const SCHEDULE_STORAGE_KEY = "fr3d-print-schedule-v1";
 
 export type PrintJob = { id: string; productName: string; durationMinutes: number; notes: string };
-export type PrinterQueue = { printerId: string; name: string; startAt: number; jobs: PrintJob[] };
+export type PrinterQueue = { printerId: string; name: string; startAt: number; jobs: PrintJob[]; currentJobId?: string | null };
 export type PrintSchedule = { version: 1; queues: PrinterQueue[] };
 export type ScheduledPrintJob = PrintJob & { order: number; startAt: number; endAt: number };
 
@@ -69,6 +69,25 @@ export function calculateQueue(queue: PrinterQueue): ScheduledPrintJob[] {
   });
 }
 
+/** Uses a per-queue manual selection when present; otherwise detects the scheduled job running now. */
+export function selectCurrentPrint(queue: Pick<PrinterQueue, "currentJobId">, scheduled: ScheduledPrintJob[], now = Date.now()): ScheduledPrintJob | null {
+  if (queue.currentJobId !== undefined) {
+    return queue.currentJobId === null ? null : scheduled.find(job => job.id === queue.currentJobId) ?? null;
+  }
+  return scheduled.find(job => now >= job.startAt && now < job.endAt) ?? null;
+}
+
+/** Formats a nonnegative millisecond interval for a live remaining-time display. */
+export function formatRemainingTime(remainingMilliseconds: number): string {
+  const totalSeconds = Number.isFinite(remainingMilliseconds) ? Math.max(0, Math.ceil(remainingMilliseconds / 1000)) : 0;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours) return `${hours} h ${minutes} min ${seconds} s`;
+  if (minutes) return `${minutes} min ${seconds} s`;
+  return `${seconds} s`;
+}
+
 /** Returns the chained start timestamp for an insertion point in a queue. */
 export function startAtForPosition(queue: PrinterQueue, position: number): number {
   const safePosition = Math.max(0, Math.min(queue.jobs.length, Math.floor(position)));
@@ -94,11 +113,14 @@ export function anchorQueueToJobStart(
 }
 
 export function moveJob(schedule: PrintSchedule, jobId: string, targetPrinterId: string, position: number): PrintSchedule {
-  const job = schedule.queues.flatMap(queue => queue.jobs).find(item => item.id === jobId);
+  const source = schedule.queues.find(queue => queue.jobs.some(item => item.id === jobId));
+  const job = source?.jobs.find(item => item.id === jobId);
   if (!job || !schedule.queues.some(queue => queue.printerId === targetPrinterId)) return schedule;
   return { ...schedule, queues: schedule.queues.map(queue => {
     const jobs = queue.jobs.filter(item => item.id !== jobId);
     if (queue.printerId === targetPrinterId) jobs.splice(Math.max(0, Math.min(jobs.length, Math.floor(position))), 0, job);
+    if (source?.currentJobId === jobId && queue.printerId === source.printerId && queue.printerId !== targetPrinterId) return { ...queue, jobs, currentJobId: null };
+    if (source?.currentJobId === jobId && queue.printerId === targetPrinterId) return { ...queue, jobs, currentJobId: jobId };
     return { ...queue, jobs };
   }) };
 }
@@ -120,11 +142,13 @@ export function isPrintSchedule(value: unknown): value is PrintSchedule {
   return schedule.queues.every(queue => {
     if (!queue || !["a1", "p1s"].includes(queue.printerId) || printerIds.has(queue.printerId) || typeof queue.name !== "string" || !Number.isFinite(queue.startAt) || queue.startAt < 0 || queue.startAt > 8_000_000_000_000_000 || !Array.isArray(queue.jobs) || queue.jobs.length > 5000) return false;
     printerIds.add(queue.printerId);
-    return queue.jobs.every(job => {
+    const validJobs = queue.jobs.every(job => {
       if (!job || typeof job.id !== "string" || !job.id || ids.has(job.id) || typeof job.productName !== "string" || !job.productName.trim() || job.productName.length > 200 || !Number.isInteger(job.durationMinutes) || job.durationMinutes <= 0 || job.durationMinutes > 5_256_000 || typeof job.notes !== "string" || job.notes.length > 2000) return false;
       ids.add(job.id);
       return true;
     });
+    if (!validJobs) return false;
+    return queue.currentJobId === undefined || queue.currentJobId === null || (typeof queue.currentJobId === "string" && queue.jobs.some(job => job.id === queue.currentJobId));
   });
 }
 
