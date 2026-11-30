@@ -6,8 +6,8 @@ const schedule = readFileSync(resolve("client/src/pages/PrintSchedule.tsx"), "ut
 const stylesheet = readFileSync(resolve("client/src/index.css"), "utf8");
 
 function cssRule(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return stylesheet.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+  const rules = [...stylesheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  return rules.find(([, selectors]) => selectors.split(",").map(item => item.trim()).includes(selector))?.[2] ?? "";
 }
 
 describe("print schedule layout and controls", () => {
@@ -96,6 +96,47 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-queue")).toContain("background:var(--schedule-card)");
     expect(cssRule(".schedule-start-panel")).toContain("background:var(--schedule-surface)");
     expect(cssRule(".schedule-queue .schedule-queue-heading > button")).toContain("color:var(--schedule-accent)");
+  });
+
+  it("binds the edit/add modal theme to the current printer, including printer changes", () => {
+    expect(schedule).toContain('<DialogContent className={`schedule-dialog schedule-dialog-${form?.printerId === "a1" ? "a1" : "p1s"}`}');
+    expect(schedule).toMatch(/id="schedule-printer" value=\{form\.printerId\}[\s\S]*?setForm\(\{ \.\.\.form, printerId, position, startAt:/);
+    const restoreModal = schedule.slice(schedule.indexOf("<Dialog open={!!backupToImport}"));
+    expect(restoreModal).not.toContain("schedule-dialog");
+  });
+
+  it("shares exactly the same printer palette between each modal and queue in both themes", () => {
+    for (const prefix of ["", "html.light "]) {
+      for (const printer of ["a1", "p1s"]) {
+        const modal = cssRule(`${prefix}.schedule-dialog-${printer}`);
+        const queue = cssRule(`${prefix}.schedule-queue-${printer}`);
+        expect(modal).not.toBe("");
+        expect(modal).toBe(queue);
+      }
+    }
+  });
+
+  it("scopes semantic tokens for fields, focus, preview and buttons to the schedule modal", () => {
+    const modal = cssRule(".schedule-dialog");
+    for (const [token, palette] of [
+      ["--background", "--schedule-card"], ["--foreground", "--schedule-text"],
+      ["--primary", "--schedule-accent"], ["--secondary", "--schedule-surface"],
+      ["--muted-foreground", "--schedule-muted"], ["--input", "--schedule-line"],
+      ["--ring", "--schedule-accent"],
+    ]) {
+      expect(modal).toContain(`${token}:var(${palette})`);
+    }
+    expect(modal).toContain("max-width:min(540px,calc(100vw - 2rem))");
+    expect(cssRule("html.light .schedule-dialog")).toContain("--primary-foreground:#fff");
+    expect(cssRule('.schedule-dialog [data-slot="dialog-title"]')).toContain("color:var(--schedule-accent)");
+    expect(cssRule('.schedule-dialog [data-slot="dialog-footer"] button[type="submit"]')).toContain("color:var(--primary-foreground)");
+    expect(cssRule(".schedule-form select:focus")).toContain("var(--ring)");
+    expect(cssRule(".schedule-form-start-field")).toContain("border-left:3px solid var(--primary)");
+    expect(cssRule(".schedule-preview > svg")).toContain("color:var(--primary)");
+    expect(cssRule(".schedule-form-error")).toContain("var(--destructive)");
+    expect(cssRule(".schedule-dialog .schedule-form input:focus-visible")).toContain("border-color:var(--schedule-accent)");
+    expect(cssRule(".schedule-dialog .schedule-form")).toContain("min-width:0");
+    expect(stylesheet).toMatch(/@media\s*\(max-width:480px\)\s*\{\s*\.schedule-dialog \.schedule-preview \{[^}]*flex-direction:column/);
   });
 
   it("gives edit/remove actions larger, distinct targets and keeps the add animation accessible", () => {

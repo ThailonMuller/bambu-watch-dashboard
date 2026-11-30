@@ -307,7 +307,7 @@ export default function PrintSchedule() {
     })}
     <div className="schedule-local-note"><LockKeyhole size={16} /><div><strong>{storageError ? "Armazenamento requer atenção" : lastSaved ? "Alterações salvas neste navegador" : "Controle local"}</strong><p>O cronograma é um planejamento manual; não inicia impressões nem altera a telemetria. Os dados ficam neste navegador, sem sincronização entre dispositivos. Exporte um backup para preservar suas filas.</p></div>{!storageError && <CheckCircle2 size={16} />}</div>
     <Dialog open={!!form} onOpenChange={open => { if (!open) setForm(null); }}>
-      <DialogContent className="schedule-dialog">
+      <DialogContent className={`schedule-dialog schedule-dialog-${form?.printerId === "a1" ? "a1" : "p1s"}`}>
         <DialogHeader>
           <DialogTitle>{form?.id ? "Editar impressão" : "Nova impressão"}</DialogTitle>
           <DialogDescription>Informe obrigatoriamente a data e o horário de início. A posição e a duração servem de base para recalcular a fila sem sobreposições.</DialogDescription>
