@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowRight, CalendarClock, CheckCircle2, Clock3, Download, GripVertical, Link2, LockKeyhole, Pencil, Plus, Printer, RotateCcw, Sun, Moon, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, CalendarClock, CheckCircle2, Clock3, Download, GripVertical, Link2, LockKeyhole, Pencil, Plus, Printer, Sun, Moon, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -41,6 +41,13 @@ function DateCell({ timestamp }: { timestamp: number }) {
   return <time className="schedule-date" dateTime={date.toISOString()} title={fullDate} aria-label={fullDate}><span className="schedule-weekday">{date.toLocaleDateString("pt-BR", { weekday: "long" }).replace("-feira", "")}</span><strong className="schedule-time">{date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</strong></time>;
 }
 
+function formatWeekdayTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const weekday = date.toLocaleDateString("pt-BR", { weekday: "long" }).replace("-feira", "");
+  const capitalizedWeekday = weekday.charAt(0).toLocaleUpperCase("pt-BR") + weekday.slice(1);
+  return `${capitalizedWeekday} · ${date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`;
+}
+
 function downloadFile(content: string, filename: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const anchor = document.createElement("a");
@@ -65,7 +72,6 @@ export default function PrintSchedule() {
   const [dragged, setDragged] = useState<{ jobId: string; printerId: string } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [backupToImport, setBackupToImport] = useState<Schedule | null>(null);
-  const [startDrafts, setStartDrafts] = useState<Record<string, string>>({});
   const [columnWidths, setColumnWidths] = useState<number[]>(readColumnWidths);
   const [animatingJobId, setAnimatingJobId] = useState<string | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -133,7 +139,7 @@ export default function PrintSchedule() {
       if (event.key !== SCHEDULE_STORAGE_KEY || !event.newValue) return;
       try {
         const parsed: unknown = JSON.parse(event.newValue);
-        if (isPrintSchedule(parsed)) { setSchedule(parsed); setStartDrafts({}); }
+        if (isPrintSchedule(parsed)) setSchedule(parsed);
       } catch { /* An invalid external write must not replace the current queue. */ }
     };
     window.addEventListener("storage", handler);
@@ -196,12 +202,10 @@ export default function PrintSchedule() {
       animationTimerRef.current = window.setTimeout(() => setAnimatingJobId(null), 460);
     }
     toast.success(form.id ? "Impressão atualizada" : "Impressão adicionada", { description: "Ordem, início e término recalculados automaticamente." });
-    setStartDrafts({});
     setForm(null);
   };
   const reorder = (jobId: string, printerId: string, position: number) => {
     setSchedule(current => moveJob(current, jobId, printerId, position));
-    setStartDrafts({});
     toast.success("Ordem atualizada", { description: "Os horários de toda a fila foram ajustados." });
   };
   const deleteJob = (queue: PrinterQueue, job: PrintJob, index: number) => {
@@ -219,13 +223,6 @@ export default function PrintSchedule() {
       const jobs = [...item.jobs]; jobs.splice(Math.min(index, jobs.length), 0, job);
       return { ...item, jobs, ...(restoreManualSelection ? { currentJobId: job.id } : {}) };
     }) })) } });
-  };
-  const setStart = (printerId: string, value: string) => {
-    const startAt = new Date(value).getTime();
-    if (!value || !Number.isFinite(startAt) || startAt < 0) { toast.error("Informe uma data e um horário de início válidos."); return; }
-    setSchedule(current => ({ ...current, queues: current.queues.map(queue => queue.printerId === printerId ? { ...queue, startAt } : queue) }));
-    setStartDrafts(current => Object.fromEntries(Object.entries(current).filter(([key]) => key !== printerId && !key.startsWith(`${printerId}:`))));
-    toast.success("Início da fila atualizado", { description: "Todas as impressões desta máquina foram reajustadas." });
   };
   const setCurrentPrint = (printerId: string, jobId: string, selected: boolean) => {
     setSchedule(current => ({ ...current, queues: current.queues.map(queue => queue.printerId === printerId ? { ...queue, currentJobId: selected ? jobId : null } : queue) }));
@@ -315,7 +312,6 @@ export default function PrintSchedule() {
               <strong className={currentPrint && currentRemainingMs! <= 0 ? "is-overdue" : ""}>{countdownLabel}</strong>
             </div>
           </div>
-          <div className="schedule-start-controls"><input type="datetime-local" aria-label={`Início da fila ${queue.name}`} value={startDrafts[queue.printerId] ?? toLocalDateTime(queue.startAt)} required disabled={disabled} onChange={event => setStartDrafts(current => ({ ...current, [queue.printerId]: event.target.value }))} /><Button variant="outline" size="sm" disabled={disabled || startDrafts[queue.printerId] === undefined} onClick={() => setStart(queue.printerId, startDrafts[queue.printerId])}>Aplicar início</Button><button className="schedule-now" title="Definir início da fila para agora" disabled={disabled} onClick={() => setStart(queue.printerId, toLocalDateTime(Date.now()))}><RotateCcw size={13} /> Agora</button></div>
         </div>
         <div className="schedule-table-scroll" aria-label={`Tabela de impressões ${queue.name}`}>
           <table className="schedule-table" style={{ width: `max(100%, ${renderedColumnWidths.reduce((sum, width) => sum + width, 0)}px)` }}>
@@ -378,7 +374,7 @@ export default function PrintSchedule() {
             </tbody>
           </table>
         </div>
-        <div className={`schedule-drop-end ${dropTarget === queue.printerId ? "is-drop-target" : ""}`} onDragOver={event => { if (!dragged || disabled) return; event.preventDefault(); setDropTarget(queue.printerId); }} onDrop={event => { event.preventDefault(); onDrop(queue.printerId, queue.jobs.length, queue.printerId); }}>{queue.jobs.length === 0 ? <div className="schedule-empty"><CalendarClock size={28} /><strong>Esta fila está livre</strong><p>Adicione a primeira impressão e defina o horário de início.</p><button className="text-action" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Planejar uma impressão</button></div> : <div className="schedule-queue-footer"><span><Link2 size={13} /> {dragged ? "Solte aqui para mover ao final desta fila" : "Fila contínua, sem sobreposição"}</span><span>Fim previsto <strong>{new Date(queue.scheduled[queue.scheduled.length - 1].endAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</strong></span></div>}</div>
+        <div className={`schedule-drop-end ${dropTarget === queue.printerId ? "is-drop-target" : ""}`} onDragOver={event => { if (!dragged || disabled) return; event.preventDefault(); setDropTarget(queue.printerId); }} onDrop={event => { event.preventDefault(); onDrop(queue.printerId, queue.jobs.length, queue.printerId); }}>{queue.jobs.length === 0 ? <div className="schedule-empty"><CalendarClock size={28} /><strong>Esta fila está livre</strong><p>Adicione a primeira impressão e defina o horário de início.</p><button className="text-action" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Planejar uma impressão</button></div> : <div className="schedule-queue-footer"><span><Link2 size={13} /> {dragged ? "Solte aqui para mover ao final desta fila" : "Fila contínua, sem sobreposição"}</span><span>Fim previsto <strong>{formatWeekdayTime(queue.scheduled[queue.scheduled.length - 1].endAt)}</strong></span></div>}</div>
       </section>;
     })}
     <div className="schedule-local-note"><LockKeyhole size={16} /><div><strong>{storageError ? "Armazenamento requer atenção" : lastSaved ? "Alterações salvas neste navegador" : "Controle local"}</strong><p>O cronograma é um planejamento manual; não inicia impressões nem altera a telemetria. Os dados ficam neste navegador, sem sincronização entre dispositivos. Exporte um backup para preservar suas filas.</p></div>{!storageError && <CheckCircle2 size={16} />}</div>
@@ -435,6 +431,6 @@ export default function PrintSchedule() {
         </form>}
       </DialogContent>
     </Dialog>
-    <Dialog open={!!backupToImport} onOpenChange={open => { if (!open) setBackupToImport(null); }}><DialogContent><DialogHeader><DialogTitle>Restaurar backup do cronograma?</DialogTitle><DialogDescription>As filas atuais serão substituídas pelas {backupToImport?.queues.reduce((sum, queue) => sum + queue.jobs.length, 0)} impressões do arquivo. Antes da restauração, um backup das filas atuais será baixado automaticamente.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setBackupToImport(null)}>Cancelar</Button><Button onClick={() => { if (!backupToImport) return; downloadFile(JSON.stringify(schedule, null, 2), "cronograma-fr3d-antes-da-restauracao.json", "application/json"); try { localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(backupToImport)); setStorageError(null); } catch { toast.error("Não foi possível salvar o backup neste navegador."); return; } setSchedule(backupToImport); setStartDrafts({}); setBackupToImport(null); toast.success("Backup restaurado e filas recalculadas."); }}>Restaurar backup</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={!!backupToImport} onOpenChange={open => { if (!open) setBackupToImport(null); }}><DialogContent><DialogHeader><DialogTitle>Restaurar backup do cronograma?</DialogTitle><DialogDescription>As filas atuais serão substituídas pelas {backupToImport?.queues.reduce((sum, queue) => sum + queue.jobs.length, 0)} impressões do arquivo. Antes da restauração, um backup das filas atuais será baixado automaticamente.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setBackupToImport(null)}>Cancelar</Button><Button onClick={() => { if (!backupToImport) return; downloadFile(JSON.stringify(schedule, null, 2), "cronograma-fr3d-antes-da-restauracao.json", "application/json"); try { localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(backupToImport)); setStorageError(null); } catch { toast.error("Não foi possível salvar o backup neste navegador."); return; } setSchedule(backupToImport); setBackupToImport(null); toast.success("Backup restaurado e filas recalculadas."); }}>Restaurar backup</Button></DialogFooter></DialogContent></Dialog>
   </div>;
 }

@@ -56,6 +56,10 @@ describe("print schedule layout and controls", () => {
     expect(schedule).not.toMatch(/type="time"/);
     expect(schedule).not.toContain("Aplicar desloca a fila mantendo o encadeamento.");
     expect(schedule).not.toContain("<Check size={13} />");
+    expect(schedule).not.toContain("schedule-start-controls");
+    expect(schedule).not.toContain("Aplicar início");
+    expect(schedule).not.toContain("schedule-now");
+    expect(schedule).toContain("setForm({ id: job.id, printerId: queue.printerId");
   });
 
   it("shows product and elapsed duration with the same typography, without decimals or duplicate subtext", () => {
@@ -89,6 +93,14 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-queue-p1s")).toContain("--schedule-accent:#c58bff;");
     expect(cssRule('html .schedule-queue-a1[data-table-theme="light"]')).toContain("--schedule-accent:#087b91;");
     expect(cssRule('html .schedule-queue-p1s[data-table-theme="light"]')).toContain("--schedule-accent:#7551c1;");
+    const weekdayFormatter = schedule.match(/function formatWeekdayTime\(timestamp: number\): string \{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(weekdayFormatter).toContain('weekday: "long"');
+    expect(weekdayFormatter).toContain('toLocaleString("pt-BR"');
+    expect(weekdayFormatter).toContain('dateStyle: "short"');
+    expect(weekdayFormatter).toContain('timeStyle: "short"');
+    expect(weekdayFormatter).toContain("capitalizedWeekday");
+    expect(schedule).toContain("formatWeekdayTime(queue.scheduled[queue.scheduled.length - 1].endAt)");
+    expect(schedule).toContain("Fim previsto <strong>");
   });
 
   it("applies each printer palette to card surfaces, borders and add controls in both themes", () => {
@@ -151,6 +163,11 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-order-arrows")).toContain("flex-direction:row");
     expect(cssRule(".schedule-order-arrows button")).toContain("width:24px");
     expect(cssRule(".schedule-table td:first-child")).toContain("padding-left:8px");
+  });
+
+  it("reduces vertical cell padding by 2.5 px on each side", () => {
+    expect(cssRule(".schedule-table td")).toContain("padding:15.5px 14px");
+    expect(cssRule(".schedule-table td")).not.toContain("padding:18px 14px");
   });
 
   it("normalizes the duration input to HH:MM only after blur, with live interpretation and invalid state", () => {

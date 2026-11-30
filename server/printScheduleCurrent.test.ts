@@ -24,6 +24,15 @@ describe("current print progress and manual selection", () => {
     expect(component).not.toContain("Este horário é a referência para todas as impressões.");
     expect(component).not.toContain("<strong>Início da fila</strong>");
     expect(component).toContain("formatRemainingTime(currentRemainingMs!)");
+    expect(component).not.toContain("schedule-start-controls");
+    expect(component).not.toContain("Aplicar início");
+    expect(component).not.toContain(">Agora</button>");
+    expect(component).not.toContain("startDrafts");
+    expect(component).toContain('id="schedule-start-at" type="datetime-local"');
+    expect(cssRule(".schedule-current-progress")).toContain("width:100%");
+    expect(cssRule(".schedule-current-progress")).toContain("max-width:none");
+    expect(cssRule(".schedule-progress-line > strong")).toContain("font-size:14px");
+    expect(stylesheet).toMatch(/@media\s*\(max-width:600px\)[\s\S]*?\.schedule-progress-line > strong\s*\{[^}]*font-size:12px/);
   });
 
   it("updates the clock every second and exposes the progress bar to assistive technology", () => {
@@ -38,6 +47,9 @@ describe("current print progress and manual selection", () => {
     expect(component).toContain('currentPrint?.id === job.id ? "is-current" : ""');
     expect(component).toContain('aria-current={currentPrint?.id === job.id ? "true" : undefined}');
     expect(cssRule(".schedule-table tbody tr.is-current > td:first-child")).toContain("var(--schedule-accent)");
+    expect(cssRule(".schedule-table tbody tr.is-current > td")).toContain("22%,var(--schedule-card)");
+    expect(cssRule(".schedule-table tbody tr.is-current > td")).toContain("70%,var(--schedule-line)");
+    expect(cssRule(".schedule-table tbody tr.is-current .schedule-product > strong")).toContain("font-weight:800");
   });
 
   it("offers a concise confirmation checkbox with one selected print per queue", () => {
@@ -47,6 +59,11 @@ describe("current print progress and manual selection", () => {
     expect(component).toContain("setCurrentPrint(queue.printerId, job.id, event.currentTarget.checked)");
     expect(component).toContain("Impressão atual: ${job.productName}");
     expect(cssRule(".schedule-current-checkbox input:focus-visible")).toContain("outline");
+    const checkbox = cssRule(".schedule-current-checkbox input");
+    expect(checkbox).toContain("appearance:none !important");
+    expect(checkbox).toContain("width:17px !important");
+    expect(checkbox).toContain("height:17px !important");
+    expect(checkbox).toContain("aspect-ratio:1");
   });
 
   it("allows clearing the current mark and explicitly resuming automatic detection", () => {
@@ -58,9 +75,13 @@ describe("current print progress and manual selection", () => {
 
   it("uses queue-scoped accent tokens and keeps the remaining-time bar responsive", () => {
     expect(cssRule(".schedule-current-progress")).toContain("min-width:0");
+    expect(cssRule(".schedule-progress-line")).toContain("flex-direction:column");
     expect(cssRule(".schedule-progress-track")).toContain("border-radius:99px");
+    expect(cssRule(".schedule-progress-track")).toContain("height:9px");
+    expect(cssRule(".schedule-progress-track")).toContain("width:100%");
     expect(cssRule(".schedule-progress-track > span")).toContain("transition:width 400ms linear");
     expect(stylesheet).toMatch(/@media\s*\(max-width:600px\)[\s\S]*?\.schedule-current-progress\s*\{[^}]*flex-basis:100%/);
     expect(cssRule(".schedule-current-checkbox input:checked")).toContain("background:var(--schedule-accent)");
+    expect(cssRule(".schedule-table td")).toContain("padding:15.5px 14px");
   });
 });
