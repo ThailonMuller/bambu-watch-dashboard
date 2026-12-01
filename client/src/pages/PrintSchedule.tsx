@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useTheme } from "@/contexts/ThemeContext";
 import { DEFAULT_SCHEDULE_COLUMN_WIDTHS, MIN_SCHEDULE_COLUMN_WIDTHS, SCHEDULE_COLUMN_WIDTHS_KEY, LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY, SCHEDULE_TABLE_THEMES_KEY, fitScheduleColumnWidths, restoreScheduleColumnWidths, restoreScheduleTableThemes, type ScheduleTableThemes } from "@/lib/printSchedulePreferences";
-import { anchorQueueToJobStart, calculateQueue, createSchedule, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, migratePrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, selectCurrentPrint, startAtForPosition, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterId, type PrinterQueue } from "../../../shared/printSchedule";
+import { calculateQueue, createSchedule, defaultStartAtForNewJob, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, migratePrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, selectCurrentPrint, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterId, type PrinterQueue } from "../../../shared/printSchedule";
 
 const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração", "Início", "Término", "Observação", "Ações"];
 
@@ -151,7 +151,7 @@ export default function PrintSchedule() {
   const computed = useMemo(() => schedule.queues.map(queue => ({ ...queue, scheduled: calculateQueue(queue) })), [schedule]);
   const count = computed.reduce((sum, queue) => sum + queue.jobs.length, 0);
   const totalMinutes = computed.reduce((sum, queue) => sum + queue.jobs.reduce((acc, job) => acc + job.durationMinutes, 0), 0);
-  const lastEnd = count ? Math.max(...computed.filter(queue => queue.scheduled.length).map(queue => queue.scheduled[queue.scheduled.length - 1].endAt)) : null;
+  const lastEnd = count ? Math.max(...computed.flatMap(queue => queue.scheduled.map(job => job.endAt))) : null;
   const formQueue = schedule.queues.find(queue => queue.printerId === form?.printerId);
   const positionCount = formQueue ? formQueue.jobs.filter(job => job.id !== form?.id).length + 1 : 1;
   const parsedDuration = form ? parseDuration(form.duration) : null;
@@ -164,12 +164,13 @@ export default function PrintSchedule() {
 
   const openAdd = (printerId = filter === "all" ? "a1" : filter) => {
     const queue = schedule.queues.find(item => item.printerId === printerId)!;
-    const startAt = queue.jobs.length ? startAtForPosition(queue, queue.jobs.length) : Math.ceil(Date.now() / 60_000) * 60_000;
+    const startAt = defaultStartAtForNewJob(queue, Date.now());
     setForm({ id: null, printerId, productName: "", duration: "", notes: "", position: queue.jobs.length, startAt: toLocalDateTime(startAt) });
     setFormError("");
   };
   const openEdit = (queue: PrinterQueue, job: PrintJob, position: number) => {
-    setForm({ id: job.id, printerId: queue.printerId, productName: job.productName, duration: formatDurationInput(job.durationMinutes), notes: job.notes, position, startAt: toLocalDateTime(startAtForPosition(queue, position)) });
+    const startAt = calculateQueue(queue).find(item => item.id === job.id)?.startAt ?? Date.now();
+    setForm({ id: job.id, printerId: queue.printerId, productName: job.productName, duration: formatDurationInput(job.durationMinutes), notes: job.notes, position, startAt: toLocalDateTime(startAt) });
     setFormError("");
   };
   const saveJob = () => {
@@ -179,21 +180,19 @@ export default function PrintSchedule() {
       return;
     }
     if (!formQueue) return;
+    const originalQueue = form.id ? schedule.queues.find(queue => queue.jobs.some(item => item.id === form.id)) : undefined;
+    const originalStartAt = originalQueue ? calculateQueue(originalQueue).find(item => item.id === form.id)?.startAt : undefined;
+    const rememberStartAt = !form.id || originalQueue?.printerId !== form.printerId || originalStartAt !== requestedStartAt;
     const jobs = formQueue.jobs.filter(item => item.id !== form.id);
     const position = Math.max(0, Math.min(jobs.length, form.position));
-    const queueStartAt = anchorQueueToJobStart({ ...formQueue, jobs }, position, requestedStartAt);
-    if (queueStartAt == null) {
-      setFormError("O horário informado não pode anteceder o começo possível desta fila.");
-      return;
-    }
-    const job: PrintJob = { id: form.id ?? crypto.randomUUID(), productName: form.productName.trim(), durationMinutes: parsedDuration, notes: form.notes.trim() };
+    const job: PrintJob = { id: form.id ?? crypto.randomUUID(), productName: form.productName.trim(), durationMinutes: parsedDuration, notes: form.notes.trim(), startAt: requestedStartAt };
     setSchedule(current => {
       const transferred = form.id ? moveJob(current, form.id, form.printerId, position) : current;
       const queues = transferred.queues.map(queue => {
         const nextJobs = queue.jobs.filter(item => item.id !== form.id);
         if (queue.printerId === form.printerId) {
           nextJobs.splice(Math.max(0, Math.min(nextJobs.length, position)), 0, job);
-          return { ...queue, startAt: queueStartAt, jobs: nextJobs };
+          return { ...queue, ...(rememberStartAt ? { lastStartAt: requestedStartAt } : {}), jobs: nextJobs };
         }
         return { ...queue, jobs: nextJobs };
       });
@@ -204,12 +203,12 @@ export default function PrintSchedule() {
       window.clearTimeout(animationTimerRef.current);
       animationTimerRef.current = window.setTimeout(() => setAnimatingJobId(null), 460);
     }
-    toast.success(form.id ? "Impressão atualizada" : "Impressão adicionada", { description: "Ordem, início e término recalculados automaticamente." });
+    toast.success(form.id ? "Impressão atualizada" : "Impressão adicionada", { description: "O início é individual; o término é calculado pela duração." });
     setForm(null);
   };
   const reorder = (jobId: string, printerId: string, position: number) => {
     setSchedule(current => moveJob(current, jobId, printerId, position));
-    toast.success("Ordem atualizada", { description: "Os horários de toda a fila foram ajustados." });
+    toast.success("Ordem atualizada", { description: "Os horários individuais das impressões foram preservados." });
   };
   const deleteJob = (queue: PrinterQueue, job: PrintJob, index: number) => {
     const restoreManualSelection = queue.currentJobId === job.id;
@@ -221,7 +220,7 @@ export default function PrintSchedule() {
       delete nextQueue.currentJobId;
       return nextQueue;
     }) }));
-    toast.success("Impressão removida. Fila recalculada.", { action: { label: "Desfazer", onClick: () => setSchedule(current => ({ ...current, queues: current.queues.map(item => {
+    toast.success("Impressão removida; horários das demais tarefas preservados.", { action: { label: "Desfazer", onClick: () => setSchedule(current => ({ ...current, queues: current.queues.map(item => {
       if (item.printerId !== queue.printerId || item.jobs.some(entry => entry.id === job.id)) return item;
       const jobs = [...item.jobs]; jobs.splice(Math.min(index, jobs.length), 0, job);
       return { ...item, jobs, ...(restoreManualSelection ? { currentJobId: job.id } : {}) };
@@ -277,7 +276,7 @@ export default function PrintSchedule() {
   };
 
   return <div className="schedule-view" ref={viewRef}>
-    <div className="section-heading schedule-heading"><div><p className="eyebrow">PLANEJAMENTO DA PRODUÇÃO</p><h2>Cronograma de impressão</h2><p>Uma fila por impressora. Cada término dá início à próxima impressão.</p></div><Button onClick={() => openAdd()} disabled={!!initial.error && !!storageError}><Plus size={16} /> Nova impressão</Button></div>
+    <div className="section-heading schedule-heading"><div><p className="eyebrow">PLANEJAMENTO DA PRODUÇÃO</p><h2>Cronograma de impressão</h2><p>Uma fila por impressora. Cada impressão possui início próprio e término calculado pela duração.</p></div><Button onClick={() => openAdd()} disabled={!!initial.error && !!storageError}><Plus size={16} /> Nova impressão</Button></div>
     {storageError && <div className="schedule-alert" role="alert">{storageError}</div>}
     <section className="schedule-summary" aria-label="Resumo do cronograma">
       <div><span className="schedule-summary-icon"><Printer size={18} /></span><span><small>Filas independentes</small><strong>{schedule.queues.length} impressoras</strong></span></div>
@@ -286,14 +285,14 @@ export default function PrintSchedule() {
       <div><span className="schedule-summary-icon"><CheckCircle2 size={18} /></span><span><small>Última entrega prevista</small><strong className="schedule-summary-end">{lastEnd ? new Date(lastEnd).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "Nenhuma impressão"}</strong></span></div>
     </section>
     <div className="schedule-toolbar"><div className="schedule-filters" role="group" aria-label="Filtrar por impressora">{[{ id: "all", name: "Todas" }, ...schedule.queues.map(queue => ({ id: queue.printerId, name: queue.name }))].map(item => <button key={item.id} data-printer={item.id} aria-pressed={filter === item.id} className={filter === item.id ? "selected" : ""} onClick={() => setFilter(item.id)}>{item.name}<span>{item.id === "all" ? count : schedule.queues.find(queue => queue.printerId === item.id)?.jobs.length}</span></button>)}</div><div className="schedule-tools"><button className="secondary-button" disabled={!count} onClick={exportCsv}><Download size={14} /> CSV</button><button className="secondary-button" onClick={() => downloadFile(JSON.stringify(schedule, null, 2), "cronograma-fr3d-backup.json", "application/json")}><Download size={14} /> Backup</button><button className="secondary-button" onClick={() => importRef.current?.click()}><Upload size={14} /> Importar</button><input ref={importRef} className="sr-only" type="file" accept=".json,application/json" aria-label="Importar backup do cronograma" onChange={event => void importBackup(event.target.files?.[0])} /></div></div>
-    <div className="schedule-explanation"><Link2 size={15} /><span>Clique no início para editar · O término é automático · Cada ajuste mantém a fila encadeada · Arraste ou use as setas para reordenar · Arraste os divisores dos cabeçalhos para redimensionar as colunas.</span></div>
+    <div className="schedule-explanation"><Link2 size={15} /><span>Clique no início para editar · O término é calculado pela duração · Os horários são individuais e não mudam ao reordenar · Arraste ou use as setas para mudar a ordem · Arraste os divisores para redimensionar as colunas.</span></div>
     {computed.filter(queue => filter === "all" || queue.printerId === filter).map(queue => {
       const total = queue.jobs.reduce((sum, job) => sum + job.durationMinutes, 0);
       const disabled = !!initial.error && !!storageError;
       const printerId: PrinterId = queue.printerId;
       const tableTheme = tableThemes[printerId] ?? siteTheme;
       const currentPrint = selectCurrentPrint(queue, queue.scheduled, clockNow);
-      const nextPrint = currentPrint ? null : queue.scheduled.find(job => job.startAt > clockNow) ?? null;
+      const nextPrint = currentPrint ? null : queue.scheduled.filter(job => job.startAt > clockNow).sort((first, second) => first.startAt - second.startAt)[0] ?? null;
       const currentRemainingMs = currentPrint ? currentPrint.endAt - clockNow : null;
       const progressPercent = currentPrint ? Math.max(0, Math.min(100, ((clockNow - currentPrint.startAt) / (currentPrint.endAt - currentPrint.startAt)) * 100)) : 0;
       const countdownLabel = currentPrint
@@ -378,7 +377,7 @@ export default function PrintSchedule() {
             </tbody>
           </table>
         </div>
-        <div className={`schedule-drop-end ${dropTarget === queue.printerId ? "is-drop-target" : ""}`} onDragOver={event => { if (!dragged || disabled) return; event.preventDefault(); setDropTarget(queue.printerId); }} onDrop={event => { event.preventDefault(); onDrop(queue.printerId, queue.jobs.length, queue.printerId); }}>{queue.jobs.length === 0 ? <div className="schedule-empty"><CalendarClock size={28} /><strong>Esta fila está livre</strong><p>Adicione a primeira impressão e defina o horário de início.</p><button className="text-action" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Planejar uma impressão</button></div> : <div className="schedule-queue-footer"><span><Link2 size={13} /> {dragged ? "Solte aqui para mover ao final desta fila" : "Fila contínua, sem sobreposição"}</span><span>Fim previsto <strong>{formatWeekdayTime(queue.scheduled[queue.scheduled.length - 1].endAt)}</strong></span></div>}</div>
+        <div className={`schedule-drop-end ${dropTarget === queue.printerId ? "is-drop-target" : ""}`} onDragOver={event => { if (!dragged || disabled) return; event.preventDefault(); setDropTarget(queue.printerId); }} onDrop={event => { event.preventDefault(); onDrop(queue.printerId, queue.jobs.length, queue.printerId); }}>{queue.jobs.length === 0 ? <div className="schedule-empty"><CalendarClock size={28} /><strong>Esta fila está livre</strong><p>Adicione a primeira impressão e defina o horário de início.</p><button className="text-action" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Planejar uma impressão</button></div> : <div className="schedule-queue-footer"><span><Link2 size={13} /> {dragged ? "Solte aqui para mover ao final desta fila" : "Horários individuais por impressão"}</span><span>Fim previsto <strong>{formatWeekdayTime(Math.max(...queue.scheduled.map(job => job.endAt)))}</strong></span></div>}</div>
       </section>;
     })}
     <div className="schedule-local-note"><LockKeyhole size={16} /><div><strong>{storageError ? "Armazenamento requer atenção" : lastSaved ? "Alterações salvas neste navegador" : "Controle local"}</strong><p>O cronograma é um planejamento manual; não inicia impressões nem altera a telemetria. Os dados ficam neste navegador, sem sincronização entre dispositivos. Exporte um backup para preservar suas filas.</p></div>{!storageError && <CheckCircle2 size={16} />}</div>
@@ -386,7 +385,7 @@ export default function PrintSchedule() {
       <DialogContent className={`schedule-dialog schedule-dialog-${form?.printerId ?? "a1"}`}>
         <DialogHeader>
           <DialogTitle>{form?.id ? "Editar impressão" : "Nova impressão"}</DialogTitle>
-          <DialogDescription>Informe obrigatoriamente a data e o horário de início. A posição e a duração servem de base para recalcular a fila sem sobreposições.</DialogDescription>
+          <DialogDescription>Informe a data e o horário desta impressão. O início é independente; o término é calculado pela duração. Mudar a posição altera apenas a ordem exibida.</DialogDescription>
         </DialogHeader>
         {form && <form onSubmit={event => { event.preventDefault(); saveJob(); }} className="schedule-form">
           <div className="schedule-form-grid">
@@ -395,9 +394,8 @@ export default function PrintSchedule() {
               <select id="schedule-printer" value={form.printerId} onChange={event => {
                 const printerId = event.target.value;
                 const queue = schedule.queues.find(item => item.printerId === printerId)!;
-                const jobs = queue.jobs.filter(job => job.id !== form.id);
-                const position = jobs.length;
-                const startAt = startAtForPosition({ ...queue, jobs }, position);
+                const position = queue.jobs.filter(job => job.id !== form.id).length;
+                const startAt = form.id ? new Date(form.startAt).getTime() : defaultStartAtForNewJob(queue, Date.now());
                 setForm({ ...form, printerId, position, startAt: toLocalDateTime(startAt) });
               }}>{schedule.queues.map(queue => <option value={queue.printerId} key={queue.printerId}>{queue.name}</option>)}</select>
             </div>
@@ -405,9 +403,7 @@ export default function PrintSchedule() {
               <Label htmlFor="schedule-position">Posição na fila</Label>
               <select id="schedule-position" value={form.position} onChange={event => {
                 const position = Number(event.target.value);
-                const queue = schedule.queues.find(item => item.printerId === form.printerId)!;
-                const jobs = queue.jobs.filter(job => job.id !== form.id);
-                setForm({ ...form, position, startAt: toLocalDateTime(startAtForPosition({ ...queue, jobs }, position)) });
+                setForm({ ...form, position });
               }}>{Array.from({ length: positionCount }, (_, index) => <option key={index} value={index}>#{index + 1}{index === positionCount - 1 ? " · final da fila" : ""}</option>)}</select>
             </div>
           </div>
@@ -418,7 +414,7 @@ export default function PrintSchedule() {
           <div className="schedule-form-start-field">
             <Label htmlFor="schedule-start-at">Horário de início (obrigatório)</Label>
             <Input id="schedule-start-at" type="datetime-local" value={form.startAt} onChange={event => setForm({ ...form, startAt: event.target.value })} required aria-describedby="schedule-start-at-hint" />
-            <p id="schedule-start-at-hint" className="schedule-form-hint">Pré-preenchido com o início atual desta posição. Você pode alterar; ao salvar, a sequência inteira é reajustada sem sobreposições.</p>
+            <p id="schedule-start-at-hint" className="schedule-form-hint">{form.id ? "Horário original desta impressão; a troca de impressora e da posição o preserva. O término considera apenas esta duração." : "Pré-preenchido com o horário atual; se houver um início futuro já registrado nesta impressora, ele será lembrado. O término considera apenas esta duração."}</p>
           </div>
           <div>
             <Label htmlFor="schedule-duration">Duração · horas e minutos</Label>
@@ -431,7 +427,7 @@ export default function PrintSchedule() {
           </div>
           {formPreview && <div className="schedule-preview"><div><span>Início informado</span><DateCell timestamp={formPreview.startAt} /></div><ArrowRight size={18} /><div><span>Término previsto</span><DateCell timestamp={formPreview.endAt} /></div></div>}
           {formError && <p className="schedule-form-error" role="alert">{formError}</p>}
-          <DialogFooter><Button type="button" variant="outline" onClick={() => setForm(null)}>Cancelar</Button><Button type="submit"><CheckCircle2 size={15} /> {form.id ? "Salvar e recalcular" : "Adicionar à fila"}</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" onClick={() => setForm(null)}>Cancelar</Button><Button type="submit"><CheckCircle2 size={15} /> {form.id ? "Salvar alterações" : "Adicionar à fila"}</Button></DialogFooter>
         </form>}
       </DialogContent>
     </Dialog>

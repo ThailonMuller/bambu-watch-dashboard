@@ -28,9 +28,11 @@ describe("three-printer schedule migration", () => {
       const oldQueue = source.queues.find(queue => queue.printerId === printer)!;
       const next = migrated.queues.find(queue => queue.printerId === printer)!;
       expect(next.startAt).toBe(oldQueue.startAt);
-      expect(next.jobs).toEqual(oldQueue.jobs);
+      expect(next.jobs.map(({ id, productName, durationMinutes, notes }) => ({ id, productName, durationMinutes, notes }))).toEqual(oldQueue.jobs);
       expect(next.currentJobId).toBe(oldQueue.currentJobId);
       expect(calculateQueue(next)).toEqual(calculateQueue({ ...oldQueue, printerId: printer }));
+      expect(next.jobs.map(job => job.startAt)).toEqual(calculateQueue(oldQueue).map(job => job.startAt));
+      expect(next.lastStartAt).toBe(calculateQueue(oldQueue).at(-1)?.startAt);
     }
     expect(migrated.queues[1].jobs).toEqual([]);
     expect(migrated.queues[1]).not.toHaveProperty("currentJobId");
@@ -39,7 +41,8 @@ describe("three-printer schedule migration", () => {
 
   it("is idempotent and does not erase new A1-Rosa jobs or any manual choices when reloaded or imported", () => {
     const first = migratePrintSchedule(legacy())!;
-    first.queues[1].jobs = [job("rosa-job")];
+    first.queues[1].jobs = [{ ...job("rosa-job"), startAt: base + 3_600_000 }];
+    first.queues[1].lastStartAt = base + 3_600_000;
     first.queues[1].currentJobId = "rosa-job";
     const before = JSON.stringify(first);
     const second = migratePrintSchedule(JSON.parse(before))!;
@@ -84,13 +87,13 @@ describe("three-printer schedule migration", () => {
 
 describe("moves involving A1-Rosa", () => {
   const pairs: [PrinterId, PrinterId][] = [["a1", "a1-rosa"], ["a1-rosa", "a1"], ["a1-rosa", "p1s"], ["p1s", "a1-rosa"]];
-  it.each(pairs)("transfers a selected current job from %s to %s while retaining all three independent queues", (sourceId, targetId) => {
+  it.each(pairs)("transfers a selected current job from %s to %s while retaining its individual start", (sourceId, targetId) => {
     const source = createSchedule(base);
     const sourceQueue = source.queues.find(queue => queue.printerId === sourceId)!;
     const targetQueue = source.queues.find(queue => queue.printerId === targetId)!;
-    sourceQueue.jobs = [job("selected"), job("successor", 60)];
+    sourceQueue.jobs = [{ ...job("selected"), startAt: base + 3_600_000 }, { ...job("successor", 60), startAt: base + 8 * 3_600_000 }];
     sourceQueue.currentJobId = "selected";
-    targetQueue.jobs = [job("existing", 30)];
+    targetQueue.jobs = [{ ...job("existing", 30), startAt: base + 3_600_000 }];
     const before = JSON.stringify(source);
     const moved = moveJob(source, "selected", targetId, 1);
     const nextSource = moved.queues.find(queue => queue.printerId === sourceId)!;
@@ -100,8 +103,9 @@ describe("moves involving A1-Rosa", () => {
     expect(nextTarget.currentJobId).toBe("selected");
     expect(nextSource.jobs.map(item => item.id)).toEqual(["successor"]);
     expect(nextTarget.jobs.map(item => item.id)).toEqual(["existing", "selected"]);
-    expect(calculateQueue(nextTarget)[1].startAt).toBe(calculateQueue(nextTarget)[0].endAt);
-    expect(calculateQueue(nextSource)[0].startAt).toBe(base);
+    expect(calculateQueue(nextTarget).map(item => item.startAt)).toEqual([base + 3_600_000, base + 3_600_000]);
+    expect(calculateQueue(nextSource)[0].startAt).toBe(base + 8 * 3_600_000);
+    expect(nextTarget.lastStartAt).toBe(base + 3_600_000);
     expect(JSON.stringify(source)).toBe(before);
   });
 });

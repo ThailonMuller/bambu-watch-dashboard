@@ -60,6 +60,9 @@ describe("print schedule layout and controls", () => {
     expect(schedule).not.toContain("Aplicar início");
     expect(schedule).not.toContain("schedule-now");
     expect(schedule).toContain("setForm({ id: job.id, printerId: queue.printerId");
+    expect(schedule).toContain("const startAt = calculateQueue(queue).find(item => item.id === job.id)?.startAt ?? Date.now()");
+    expect(schedule).not.toContain("anchorQueueToJobStart");
+    expect(schedule).not.toContain("startAtForPosition");
   });
 
   it("shows product and elapsed duration with the same typography, without decimals or duplicate subtext", () => {
@@ -104,7 +107,7 @@ describe("print schedule layout and controls", () => {
     expect(weekdayFormatter).toContain('dateStyle: "short"');
     expect(weekdayFormatter).toContain('timeStyle: "short"');
     expect(weekdayFormatter).toContain("capitalizedWeekday");
-    expect(schedule).toContain("formatWeekdayTime(queue.scheduled[queue.scheduled.length - 1].endAt)");
+    expect(schedule).toContain("formatWeekdayTime(Math.max(...queue.scheduled.map(job => job.endAt)))");
     expect(schedule).toContain("Fim previsto <strong>");
   });
 
@@ -216,10 +219,29 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-form select:focus")).toContain("var(--ring)");
     expect(cssRule(".schedule-form-start-field")).toContain("border-left:3px solid var(--primary)");
     expect(cssRule(".schedule-preview > svg")).toContain("color:var(--primary)");
+    expect(cssRule(".schedule-preview .schedule-weekday")).toContain("color:var(--primary-foreground)");
+    expect(cssRule(".schedule-preview .schedule-weekday")).toContain("background:var(--primary)");
+    expect(cssRule(".schedule-preview .schedule-weekday")).toContain("border-color:var(--primary)");
     expect(cssRule(".schedule-form-error")).toContain("var(--destructive)");
     expect(cssRule(".schedule-dialog .schedule-form input:focus-visible")).toContain("border-color:var(--schedule-accent)");
     expect(cssRule(".schedule-dialog .schedule-form")).toContain("min-width:0");
     expect(stylesheet).toMatch(/@media\s*\(max-width:480px\)\s*\{\s*\.schedule-dialog \.schedule-preview \{[^}]*flex-direction:column/);
+  });
+
+  it("keeps each print's start independent when adding, editing, changing position or reordering", () => {
+    expect(schedule).toContain("startAt: requestedStartAt");
+    expect(schedule).toContain("const rememberStartAt = !form.id || originalQueue?.printerId !== form.printerId || originalStartAt !== requestedStartAt");
+    expect(schedule).toContain("const startAt = defaultStartAtForNewJob(queue, Date.now())");
+    expect(schedule).toContain("const startAt = form.id ? new Date(form.startAt).getTime() : defaultStartAtForNewJob(queue, Date.now())");
+    expect(schedule).toContain("Horários individuais por impressão");
+    expect(schedule).toContain("Os horários são individuais e não mudam ao reordenar");
+    expect(schedule).toContain("const nextPrint = currentPrint ? null : queue.scheduled.filter(job => job.startAt > clockNow).sort((first, second) => first.startAt - second.startAt)[0] ?? null");
+    expect(schedule).toContain("Math.max(...queue.scheduled.map(job => job.endAt))");
+    expect(schedule).not.toContain("Cada término dá início à próxima impressão");
+    expect(schedule).toContain("Salvar alterações");
+    expect(schedule).toContain("horários das demais tarefas preservados");
+    expect(schedule).not.toContain("Salvar e recalcular");
+    expect(schedule).not.toContain("Fila recalculada");
   });
 
   it("keeps order compact without shrinking the drag and reorder controls", () => {
