@@ -1136,8 +1136,14 @@ html.light .schedule-filters button[data-printer="p1s"] { --schedule-filter-acce
 .schedule-mini-card[data-table-theme="dark"] { --schedule-text:#f3eaff; color-scheme:dark; }
 .schedule-mini-card[data-table-theme="light"] { --schedule-text:#30223e; color-scheme:light; }
 .schedule-mini-card-name { display:block; min-width:0; color:var(--schedule-text); font-size:12px; font-weight:800; overflow-wrap:anywhere; }
+.schedule-mini-print-info { display:grid; gap:3px; min-width:0; }
+.schedule-mini-print-state { width:fit-content; max-width:100%; padding:3px 7px; color:var(--schedule-on-accent); background:var(--schedule-accent); border-radius:5px; font-size:9px; font-weight:800; line-height:1.3; }
+.schedule-mini-print-title { display:block; min-width:0; color:var(--schedule-text); font-size:11px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; }
 .schedule-mini-progress-track { display:block; width:100%; height:14px; overflow:hidden; border:1px solid color-mix(in srgb,var(--schedule-accent) 32%,var(--schedule-line)); border-radius:99px; background:color-mix(in srgb,var(--schedule-card) 82%,var(--schedule-line)); }
 .schedule-mini-progress-track > span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,color-mix(in srgb,var(--schedule-accent) 70%,white),var(--schedule-accent)); transition:width 400ms linear; }
+.schedule-mini-progress-meta { display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-width:0; }
+.schedule-mini-countdown { min-width:0; color:var(--schedule-muted); font-size:10px; line-height:1.35; overflow-wrap:anywhere; }
+.schedule-mini-percent { flex:0 0 auto; color:var(--schedule-accent); font-size:11px; font-weight:900; }
 .schedule-queue { overflow:hidden; border:1px solid var(--schedule-line); border-radius:17px; background:var(--schedule-card); box-shadow:0 9px 26px #08001012; }
 .schedule-queue-heading { display:flex; justify-content:space-between; align-items:center; gap:15px; padding:20px 22px; border-top:4px solid var(--schedule-accent); border-bottom:1px solid var(--schedule-line); }
 .schedule-machine { display:flex; align-items:center; gap:12px; }

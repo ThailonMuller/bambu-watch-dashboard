@@ -314,9 +314,18 @@ export default function PrintSchedule() {
         {computed.map(queue => {
           const progress = getQueueProgress(queue, clockNow);
           const tableTheme = tableThemes[queue.printerId] ?? siteTheme;
+          const lastCompletedPrint = progress.queueState === "finished" ? queue.scheduled.reduce<ScheduledPrintJob | null>((latest, job) => !latest || job.endAt > latest.endAt ? job : latest, null) : null;
+          const dashboardPrint = progress.currentPrint ?? progress.nextPrint ?? lastCompletedPrint;
+          const printStateLabel = progress.currentPrint ? "Impressão atual" : progress.nextPrint ? "Próxima impressão" : lastCompletedPrint ? "Última impressão" : null;
+          const progressPercent = progress.currentPrint ? Math.round(progress.progressPercent) : progress.nextPrint ? 0 : lastCompletedPrint ? 100 : 0;
           return <div className={`schedule-mini-card schedule-queue-${queue.printerId}`} data-printer={queue.printerId} data-table-theme={tableTheme} data-queue-state={progress.queueState} key={queue.printerId}>
             <strong className="schedule-mini-card-name">{queue.name}</strong>
-            <div className="schedule-mini-progress-track" role="progressbar" aria-label={`Progresso de ${progress.currentPrint?.productName ?? progress.nextPrint?.productName ?? `fila ${queue.name}`}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.progressPercent)} aria-valuetext={progress.countdownLabel}><span style={{ width: `${progress.progressPercent}%` }} /></div>
+            {dashboardPrint && <div className="schedule-mini-print-info">
+              <span className="schedule-mini-print-state">{printStateLabel}</span>
+              <strong className="schedule-mini-print-title" title={dashboardPrint.productName}>{dashboardPrint.productName}</strong>
+            </div>}
+            <div className="schedule-mini-progress-track" role="progressbar" aria-label={dashboardPrint ? `Progresso de ${dashboardPrint.productName}` : `Progresso da fila ${queue.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent} aria-valuetext={`${progressPercent}% concluído · ${progress.countdownLabel}`}><span style={{ width: `${progressPercent}%` }} /></div>
+            <div className="schedule-mini-progress-meta"><span className="schedule-mini-countdown">{progress.countdownLabel}</span><strong className="schedule-mini-percent">{progressPercent}%</strong></div>
           </div>;
         })}
       </section> : <>
