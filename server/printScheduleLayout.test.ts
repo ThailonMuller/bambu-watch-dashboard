@@ -216,9 +216,10 @@ describe("print schedule layout and controls", () => {
     expect(dashboard).toContain("data-table-theme={tableTheme}");
     expect(dashboard).toContain('const lastCompletedPrint = progress.queueState === "finished" ? queue.scheduled.reduce<ScheduledPrintJob | null>');
     expect(dashboard).toContain("const dashboardPrint = progress.currentPrint ?? progress.nextPrint ?? lastCompletedPrint");
-    expect(dashboard).toContain('const printStateLabel = progress.currentPrint ? "Impressão atual" : progress.nextPrint ? "Próxima impressão" : lastCompletedPrint ? "Última impressão" : null;');
+    expect(dashboard).not.toContain("printStateLabel");
     expect(dashboard).toContain('const progressPercent = progress.currentPrint ? Math.round(progress.progressPercent) : progress.nextPrint ? 0 : lastCompletedPrint ? 100 : 0;');
-    expect(dashboard).toContain('className="schedule-mini-print-state">{printStateLabel}');
+    expect(dashboard).not.toContain("Impressão atual");
+    expect(dashboard).not.toContain("schedule-mini-print-state");
     expect(dashboard).toContain('className="schedule-mini-print-title" title={dashboardPrint.productName}>{dashboardPrint.productName}');
     expect(dashboard).toContain('aria-valuetext={`${progressPercent}% concluído · ${progress.countdownLabel}`}');
     expect(dashboard).toContain('className="schedule-mini-countdown">{progress.countdownLabel}');
@@ -228,7 +229,8 @@ describe("print schedule layout and controls", () => {
 
     expect(cssRule(".schedule-mini-dashboard")).toContain("grid-template-columns:repeat(3,minmax(0,1fr))");
     expect(cssRule(".schedule-mini-card")).toContain("border-top:3px solid var(--schedule-accent)");
-    expect(cssRule(".schedule-mini-print-state")).toContain("background:var(--schedule-accent)");
+    expect(cssRule(".schedule-mini-print-title")).toContain("background:var(--schedule-accent)");
+    expect(cssRule(".schedule-mini-print-title")).toContain("color:var(--schedule-on-accent)");
     expect(cssRule(".schedule-mini-percent")).toContain("color:var(--schedule-accent)");
     expect(cssRule(".schedule-mini-progress-track > span")).toContain("background:linear-gradient");
     expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-mini-dashboard \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
