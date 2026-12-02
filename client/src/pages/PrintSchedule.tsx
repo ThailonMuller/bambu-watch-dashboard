@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowRight, CalendarClock, CheckCircle2, Clock3, Download, GripVertical, Link2, LockKeyhole, Pencil, Plus, Printer, Sun, Moon, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, CalendarClock, CheckCircle2, Clock3, Download, Eye, EyeOff, GripVertical, Link2, LockKeyhole, Pencil, Plus, Printer, Sun, Moon, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useTheme } from "@/contexts/ThemeContext";
 import { DEFAULT_SCHEDULE_COLUMN_WIDTHS, MIN_SCHEDULE_COLUMN_WIDTHS, SCHEDULE_COLUMN_WIDTHS_KEY, LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY, SCHEDULE_TABLE_THEMES_KEY, fitScheduleColumnWidths, restoreScheduleColumnWidths, restoreScheduleTableThemes, type ScheduleTableThemes } from "@/lib/printSchedulePreferences";
-import { calculateQueue, createSchedule, defaultStartAtForNewJob, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, migratePrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, selectCurrentPrint, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterId, type PrinterQueue } from "../../../shared/printSchedule";
+import { calculateQueue, createSchedule, defaultStartAtForNewJob, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, migratePrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, selectCurrentPrint, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterId, type PrinterQueue, type ScheduledPrintJob } from "../../../shared/printSchedule";
 
 const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração", "Início", "Término", "Observação", "Ações"];
 
@@ -49,6 +49,20 @@ function formatWeekdayTime(timestamp: number): string {
   return `${capitalizedWeekday} · ${date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`;
 }
 
+type QueueWithSchedule = PrinterQueue & { scheduled: ScheduledPrintJob[] };
+
+function getQueueProgress(queue: QueueWithSchedule, now: number) {
+  const currentPrint = selectCurrentPrint(queue, queue.scheduled, now);
+  const nextPrint = currentPrint ? null : queue.scheduled.filter(job => job.startAt > now).sort((first, second) => first.startAt - second.startAt)[0] ?? null;
+  const currentRemainingMs = currentPrint ? currentPrint.endAt - now : null;
+  const progressPercent = currentPrint ? Math.max(0, Math.min(100, ((now - currentPrint.startAt) / (currentPrint.endAt - currentPrint.startAt)) * 100)) : 0;
+  const countdownLabel = currentPrint
+    ? currentRemainingMs! > 0 ? `Faltam ${formatRemainingTime(currentRemainingMs!)}` : "Previsão ultrapassada"
+    : nextPrint ? `Começa em ${formatRemainingTime(nextPrint.startAt - now)}` : queue.jobs.length ? "Fila finalizada" : "Sem impressões planejadas";
+  const queueState: "active" | "upcoming" | "finished" | "empty" = currentPrint ? "active" : nextPrint ? "upcoming" : queue.jobs.length ? "finished" : "empty";
+  return { currentPrint, nextPrint, currentRemainingMs, progressPercent, countdownLabel, queueState };
+}
+
 function downloadFile(content: string, filename: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const anchor = document.createElement("a");
@@ -68,6 +82,7 @@ export default function PrintSchedule() {
   const [storageError, setStorageError] = useState(initial.error);
   const [lastSaved, setLastSaved] = useState<number | null>(null);
   const [filter, setFilter] = useState("all");
+  const [showStatusDashboard, setShowStatusDashboard] = useState(false);
   const [form, setForm] = useState<JobForm | null>(null);
   const [formError, setFormError] = useState("");
   const [dragged, setDragged] = useState<{ jobId: string; printerId: string } | null>(null);
@@ -284,21 +299,34 @@ export default function PrintSchedule() {
       <div><span className="schedule-summary-icon"><Clock3 size={18} /></span><span><small>Tempo de máquina somado</small><strong>{formatDuration(totalMinutes, true)}</strong></span></div>
       <div><span className="schedule-summary-icon"><CheckCircle2 size={18} /></span><span><small>Última entrega prevista</small><strong className="schedule-summary-end">{lastEnd ? new Date(lastEnd).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "Nenhuma impressão"}</strong></span></div>
     </section>
-    <div className="schedule-toolbar"><div className="schedule-filters" role="group" aria-label="Filtrar por impressora">{[{ id: "all", name: "Todas" }, ...schedule.queues.map(queue => ({ id: queue.printerId, name: queue.name }))].map(item => <button key={item.id} data-printer={item.id} aria-pressed={filter === item.id} className={filter === item.id ? "selected" : ""} onClick={() => setFilter(item.id)}>{item.name}<span>{item.id === "all" ? count : schedule.queues.find(queue => queue.printerId === item.id)?.jobs.length}</span></button>)}</div><div className="schedule-tools"><button className="secondary-button" disabled={!count} onClick={exportCsv}><Download size={14} /> CSV</button><button className="secondary-button" onClick={() => downloadFile(JSON.stringify(schedule, null, 2), "cronograma-fr3d-backup.json", "application/json")}><Download size={14} /> Backup</button><button className="secondary-button" onClick={() => importRef.current?.click()}><Upload size={14} /> Importar</button><input ref={importRef} className="sr-only" type="file" accept=".json,application/json" aria-label="Importar backup do cronograma" onChange={event => void importBackup(event.target.files?.[0])} /></div></div>
-    <div className="schedule-explanation"><Link2 size={15} /><span>Clique no início para editar · O término é calculado pela duração · Os horários são individuais e não mudam ao reordenar · Arraste ou use as setas para mudar a ordem · Arraste os divisores para redimensionar as colunas.</span></div>
+    <div className="schedule-toolbar">
+      <div className="schedule-filters" role="group" aria-label="Filtrar por impressora">{[{ id: "all", name: "Todas" }, ...schedule.queues.map(queue => ({ id: queue.printerId, name: queue.name }))].map(item => <button key={item.id} data-printer={item.id} aria-pressed={filter === item.id} className={filter === item.id ? "selected" : ""} onClick={() => setFilter(item.id)}>{item.name}<span>{item.id === "all" ? count : schedule.queues.find(queue => queue.printerId === item.id)?.jobs.length}</span></button>)}</div>
+      <div className="schedule-tools">
+        <button type="button" className="secondary-button schedule-view-toggle" aria-pressed={showStatusDashboard} aria-controls="schedule-visualization" onClick={() => setShowStatusDashboard(current => !current)}>{showStatusDashboard ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}{showStatusDashboard ? "Mostrar tarefas" : "Ocultar tarefas"}</button>
+        <button className="secondary-button" disabled={!count} onClick={exportCsv}><Download size={14} /> CSV</button>
+        <button className="secondary-button" onClick={() => downloadFile(JSON.stringify(schedule, null, 2), "cronograma-fr3d-backup.json", "application/json")}><Download size={14} /> Backup</button>
+        <button className="secondary-button" onClick={() => importRef.current?.click()}><Upload size={14} /> Importar</button>
+        <input ref={importRef} className="sr-only" type="file" accept=".json,application/json" aria-label="Importar backup do cronograma" onChange={event => void importBackup(event.target.files?.[0])} />
+      </div>
+    </div>
+    <div id="schedule-visualization" className="schedule-visualization">
+      {showStatusDashboard ? <section className="schedule-mini-dashboard" role="group" aria-label="Status das impressoras">
+        {computed.map(queue => {
+          const progress = getQueueProgress(queue, clockNow);
+          const tableTheme = tableThemes[queue.printerId] ?? siteTheme;
+          return <div className={`schedule-mini-card schedule-queue-${queue.printerId}`} data-printer={queue.printerId} data-table-theme={tableTheme} data-queue-state={progress.queueState} key={queue.printerId}>
+            <strong className="schedule-mini-card-name">{queue.name}</strong>
+            <div className="schedule-mini-progress-track" role="progressbar" aria-label={`Progresso de ${progress.currentPrint?.productName ?? progress.nextPrint?.productName ?? `fila ${queue.name}`}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.progressPercent)} aria-valuetext={progress.countdownLabel}><span style={{ width: `${progress.progressPercent}%` }} /></div>
+          </div>;
+        })}
+      </section> : <>
     {computed.filter(queue => filter === "all" || queue.printerId === filter).map(queue => {
       const total = queue.jobs.reduce((sum, job) => sum + job.durationMinutes, 0);
       const disabled = !!initial.error && !!storageError;
       const printerId: PrinterId = queue.printerId;
       const tableTheme = tableThemes[printerId] ?? siteTheme;
-      const currentPrint = selectCurrentPrint(queue, queue.scheduled, clockNow);
-      const nextPrint = currentPrint ? null : queue.scheduled.filter(job => job.startAt > clockNow).sort((first, second) => first.startAt - second.startAt)[0] ?? null;
-      const currentRemainingMs = currentPrint ? currentPrint.endAt - clockNow : null;
-      const progressPercent = currentPrint ? Math.max(0, Math.min(100, ((clockNow - currentPrint.startAt) / (currentPrint.endAt - currentPrint.startAt)) * 100)) : 0;
-      const countdownLabel = currentPrint
-        ? currentRemainingMs! > 0 ? `Faltam ${formatRemainingTime(currentRemainingMs!)}` : "Previsão ultrapassada"
-        : nextPrint ? `Começa em ${formatRemainingTime(nextPrint.startAt - clockNow)}` : queue.jobs.length ? "Fila finalizada" : "Sem impressões planejadas";
-      return <section className={`schedule-queue schedule-queue-${queue.printerId}`} data-table-theme={tableTheme} data-queue-state={currentPrint ? "active" : nextPrint ? "upcoming" : queue.jobs.length ? "finished" : "empty"} key={queue.printerId} aria-label={`Fila de impressão ${queue.name}`}>
+      const { currentPrint, nextPrint, currentRemainingMs, progressPercent, countdownLabel, queueState } = getQueueProgress(queue, clockNow);
+      return <section className={`schedule-queue schedule-queue-${queue.printerId}`} data-table-theme={tableTheme} data-queue-state={queueState} key={queue.printerId} aria-label={`Fila de impressão ${queue.name}`}>
         <div className="schedule-queue-heading"><div className="schedule-machine"><div className={`printer-mark printer-mark-${queue.printerId === "a1-rosa" ? "pink" : queue.printerId === "p1s" ? "violet" : "blue"}`}><Printer size={20} /></div><div><h3>{queue.name} <span>{queue.jobs.length} na fila</span></h3><p>Bambu Lab {queue.name} <span>·</span> {formatDuration(total, true)} de produção</p></div></div><div className="schedule-queue-actions"><button type="button" className="theme-toggle schedule-table-theme-toggle" onClick={() => setTableThemes(current => ({ ...current, [printerId]: tableTheme === "dark" ? "light" : "dark" }))} aria-label={`Ativar tema ${tableTheme === "dark" ? "claro" : "escuro"} na planilha ${queue.name}`} title={`Mudar somente esta planilha para tema ${tableTheme === "dark" ? "claro" : "escuro"}`}>{tableTheme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button><button className="secondary-button" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Adicionar impressão</button></div></div>
         <div className="schedule-start-panel">
           <div className="schedule-current-progress">
@@ -381,6 +409,8 @@ export default function PrintSchedule() {
       </section>;
     })}
     <div className="schedule-local-note"><LockKeyhole size={16} /><div><strong>{storageError ? "Armazenamento requer atenção" : lastSaved ? "Alterações salvas neste navegador" : "Controle local"}</strong><p>O cronograma é um planejamento manual; não inicia impressões nem altera a telemetria. Os dados ficam neste navegador, sem sincronização entre dispositivos. Exporte um backup para preservar suas filas.</p></div>{!storageError && <CheckCircle2 size={16} />}</div>
+      </>}
+    </div>
     <Dialog open={!!form} onOpenChange={open => { if (!open) setForm(null); }}>
       <DialogContent className={`schedule-dialog schedule-dialog-${form?.printerId ?? "a1"}`}>
         <DialogHeader>

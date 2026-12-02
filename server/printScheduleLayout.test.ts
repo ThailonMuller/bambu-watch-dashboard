@@ -197,6 +197,33 @@ describe("print schedule layout and controls", () => {
     expect(stylesheet).toMatch(/\.schedule-filters button \{[^}]*min-width:0;[^}]*white-space:nowrap;/);
   });
 
+  it("toggles exclusively between the three-printer dashboard and the existing task queues", () => {
+    expect(schedule).toContain("const [showStatusDashboard, setShowStatusDashboard] = useState(false)");
+    expect(schedule).toContain('aria-pressed={showStatusDashboard} aria-controls="schedule-visualization"');
+    expect(schedule).toContain("onClick={() => setShowStatusDashboard(current => !current)}");
+    expect(schedule).toContain('{showStatusDashboard ? "Mostrar tarefas" : "Ocultar tarefas"}');
+    expect(schedule).toContain('<div id="schedule-visualization" className="schedule-visualization">');
+    expect(schedule).toContain('{showStatusDashboard ? <section className="schedule-mini-dashboard"');
+    expect(schedule).toContain(': <>\n    {computed.filter(queue => filter === "all" || queue.printerId === filter).map(queue => {');
+    expect(schedule).not.toContain("schedule-explanation");
+    expect(schedule).not.toContain("Clique no início para editar · O término é calculado pela duração");
+
+    const dashboard = schedule.match(/<section className="schedule-mini-dashboard"[\s\S]*?<\/section>/)?.[0] ?? "";
+    expect(dashboard).toContain("{computed.map(queue => {");
+    expect(dashboard).toContain("className=\"schedule-mini-card-name\">{queue.name}");
+    expect(dashboard).toContain('className="schedule-mini-progress-track" role="progressbar"');
+    expect(dashboard).toContain("data-printer={queue.printerId}");
+    expect(dashboard).toContain("data-table-theme={tableTheme}");
+    expect(dashboard).toContain("aria-valuetext={progress.countdownLabel}");
+    expect(dashboard).not.toContain("<small>");
+    expect(dashboard).not.toContain("<p>");
+
+    expect(cssRule(".schedule-mini-dashboard")).toContain("grid-template-columns:repeat(3,minmax(0,1fr))");
+    expect(cssRule(".schedule-mini-card")).toContain("border-top:3px solid var(--schedule-accent)");
+    expect(cssRule(".schedule-mini-progress-track > span")).toContain("background:linear-gradient");
+    expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-mini-dashboard \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  });
+
   it("uses the domain transfer logic before editing a moved job so manual current selections never become orphaned", () => {
     expect(schedule).toContain("const transferred = form.id ? moveJob(current, form.id, form.printerId, position) : current");
     expect(schedule).toContain("const queues = transferred.queues.map(queue =>");
@@ -233,9 +260,9 @@ describe("print schedule layout and controls", () => {
     expect(schedule).toContain("const rememberStartAt = !form.id || originalQueue?.printerId !== form.printerId || originalStartAt !== requestedStartAt");
     expect(schedule).toContain("const startAt = defaultStartAtForNewJob(queue, Date.now())");
     expect(schedule).toContain("const startAt = form.id ? new Date(form.startAt).getTime() : defaultStartAtForNewJob(queue, Date.now())");
+    expect(schedule).toContain("O início é independente; o término é calculado pela duração.");
     expect(schedule).toContain("Horários individuais por impressão");
-    expect(schedule).toContain("Os horários são individuais e não mudam ao reordenar");
-    expect(schedule).toContain("const nextPrint = currentPrint ? null : queue.scheduled.filter(job => job.startAt > clockNow).sort((first, second) => first.startAt - second.startAt)[0] ?? null");
+    expect(schedule).toContain("const nextPrint = currentPrint ? null : queue.scheduled.filter(job => job.startAt > now).sort((first, second) => first.startAt - second.startAt)[0] ?? null");
     expect(schedule).toContain("Math.max(...queue.scheduled.map(job => job.endAt))");
     expect(schedule).not.toContain("Cada término dá início à próxima impressão");
     expect(schedule).toContain("Salvar alterações");
@@ -274,7 +301,8 @@ describe("print schedule layout and controls", () => {
     expect(schedule).not.toContain("toggleTheme");
     expect(schedule).not.toContain("document.documentElement.classList");
     expect(schedule).toContain("data-printer={item.id}");
-    expect(schedule).toContain("data-queue-state={currentPrint ? \"active\"");
+    expect(schedule).toContain("data-queue-state={queueState}");
+    expect(schedule).toContain("const queueState: \"active\" | \"upcoming\" | \"finished\" | \"empty\"");
     expect(cssRule(".schedule-table th")).toContain("font-weight:800");
     expect(cssRule(".schedule-table th")).toContain("color:var(--schedule-header-text)");
     expect(cssRule(".schedule-table th")).toContain("background:var(--schedule-header)");

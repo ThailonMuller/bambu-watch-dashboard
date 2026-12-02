@@ -43,7 +43,8 @@ describe("current print progress and manual selection", () => {
   });
 
   it("automatically highlights exactly the selected active job and announces it on the row", () => {
-    expect(component).toContain("selectCurrentPrint(queue, queue.scheduled, clockNow)");
+    expect(component).toContain("const currentPrint = selectCurrentPrint(queue, queue.scheduled, now)");
+    expect(component).toContain("getQueueProgress(queue, clockNow)");
     expect(component).toContain('currentPrint?.id === job.id ? "is-current" : ""');
     expect(component).toContain('aria-current={currentPrint?.id === job.id ? "true" : undefined}');
     expect(cssRule(".schedule-table tbody tr.is-current > td:first-child")).toContain("var(--schedule-on-accent)");
