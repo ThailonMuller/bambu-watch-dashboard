@@ -1293,8 +1293,9 @@ html.light .schedule-form-start-field input { color-scheme:light; }
   .schedule-summary strong.schedule-summary-end { font-size:11px; }
   .schedule-summary small { font-size:9px; }
   .schedule-toolbar { align-items:flex-start; }
-  .schedule-tools { width:100%; }
+  .schedule-tools { width:100%; flex-wrap:wrap; }
   .schedule-tools button { justify-content:center; min-width:0; flex:1; padding-right:6px; padding-left:6px; }
+  .schedule-tools .schedule-view-toggle { flex:1 0 100%; }
   .schedule-mini-dashboard { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .schedule-mini-card { gap:7px; padding:10px; }
   .schedule-mini-card-name { font-size:11px; }

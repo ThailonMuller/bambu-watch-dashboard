@@ -222,6 +222,8 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-mini-card")).toContain("border-top:3px solid var(--schedule-accent)");
     expect(cssRule(".schedule-mini-progress-track > span")).toContain("background:linear-gradient");
     expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-mini-dashboard \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+    expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-tools \{[^}]*flex-wrap:wrap/);
+    expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-tools \.schedule-view-toggle \{[^}]*flex:1 0 100%/);
   });
 
   it("uses the domain transfer logic before editing a moved job so manual current selections never become orphaned", () => {
