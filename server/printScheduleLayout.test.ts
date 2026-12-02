@@ -216,6 +216,8 @@ describe("print schedule layout and controls", () => {
     expect(dashboard).toContain("data-table-theme={tableTheme}");
     expect(dashboard).toContain('const lastCompletedPrint = progress.queueState === "finished" ? queue.scheduled.reduce<ScheduledPrintJob | null>');
     expect(dashboard).toContain("const dashboardPrint = progress.currentPrint ?? progress.nextPrint ?? lastCompletedPrint");
+    expect(dashboard).toContain('const isPrintComplete = progress.queueState === "finished" && !!lastCompletedPrint;');
+    expect(dashboard).toContain('isPrintComplete && <span className="schedule-mini-completed-badge"><CheckCircle2 size={13} aria-hidden="true" /> Impressão concluída');
     expect(dashboard).not.toContain("printStateLabel");
     expect(dashboard).toContain('const progressPercent = progress.currentPrint ? Math.round(progress.progressPercent) : progress.nextPrint ? 0 : lastCompletedPrint ? 100 : 0;');
     expect(dashboard).not.toContain("Impressão atual");
@@ -231,9 +233,18 @@ describe("print schedule layout and controls", () => {
     expect(cssRule(".schedule-mini-card")).toContain("border-top:3px solid var(--schedule-accent)");
     expect(cssRule(".schedule-mini-print-title")).toContain("background:var(--schedule-accent)");
     expect(cssRule(".schedule-mini-print-title")).toContain("color:var(--schedule-on-accent)");
+    expect(cssRule(".schedule-mini-print-title")).toContain("font-size:14px");
+    expect(cssRule(".schedule-mini-percent")).toContain("font-size:15px");
     expect(cssRule(".schedule-mini-percent")).toContain("color:var(--schedule-accent)");
+    expect(cssRule('.schedule-mini-card[data-queue-state="finished"]')).toContain("box-shadow");
+    expect(cssRule(".schedule-mini-completed-badge")).toContain("color:var(--schedule-accent)");
+    expect(stylesheet).toMatch(/@media \(prefers-reduced-motion:no-preference\)[\s\S]*?\.schedule-mini-card\[data-queue-state="finished"\] \{[^}]*animation:schedule-mini-complete/);
+    expect(stylesheet).toContain("animation:schedule-mini-complete .28s");
+    expect(stylesheet).toMatch(/@media \(prefers-reduced-motion:reduce\)[\s\S]*?\.schedule-mini-card\[data-queue-state="finished"\] \{[^}]*animation:none/);
     expect(cssRule(".schedule-mini-progress-track > span")).toContain("background:linear-gradient");
     expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-mini-dashboard \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+    expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-mini-print-title \{[^}]*font-size:12\.5px/);
+    expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-mini-percent \{[^}]*font-size:13px/);
     expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-tools \{[^}]*flex-wrap:wrap/);
     expect(stylesheet).toMatch(/@media \(max-width:600px\)[\s\S]*?\.schedule-tools \.schedule-view-toggle \{[^}]*flex:1 0 100%/);
   });
