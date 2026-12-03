@@ -23,7 +23,8 @@ describe("current print progress and manual selection", () => {
     expect(component).toContain("Impressão atual");
     expect(component).not.toContain("Este horário é a referência para todas as impressões.");
     expect(component).not.toContain("<strong>Início da fila</strong>");
-    expect(component).toContain("formatRemainingTime(currentRemainingMs!)");
+    expect(component).toContain("getQueueProgress(queue, queue.scheduled, clockNow)");
+    expect(component).toContain("{countdownLabel}</strong>");
     expect(component).not.toContain("schedule-start-controls");
     expect(component).not.toContain("Aplicar início");
     expect(component).not.toContain(">Agora</button>");
@@ -43,8 +44,7 @@ describe("current print progress and manual selection", () => {
   });
 
   it("automatically highlights exactly the selected active job and announces it on the row", () => {
-    expect(component).toContain("const currentPrint = selectCurrentPrint(queue, queue.scheduled, now)");
-    expect(component).toContain("getQueueProgress(queue, clockNow)");
+    expect(component).toContain("getQueueProgress(queue, queue.scheduled, clockNow)");
     expect(component).toContain('currentPrint?.id === job.id ? "is-current" : ""');
     expect(component).toContain('aria-current={currentPrint?.id === job.id ? "true" : undefined}');
     expect(cssRule(".schedule-table tbody tr.is-current > td:first-child")).toContain("var(--schedule-on-accent)");

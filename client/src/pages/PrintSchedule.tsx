@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useTheme } from "@/contexts/ThemeContext";
 import { DEFAULT_SCHEDULE_COLUMN_WIDTHS, MIN_SCHEDULE_COLUMN_WIDTHS, SCHEDULE_COLUMN_WIDTHS_KEY, LEGACY_SCHEDULE_COLUMN_WIDTHS_KEY, SCHEDULE_TABLE_THEMES_KEY, fitScheduleColumnWidths, restoreScheduleColumnWidths, restoreScheduleTableThemes, type ScheduleTableThemes } from "@/lib/printSchedulePreferences";
-import { calculateQueue, createSchedule, defaultStartAtForNewJob, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, migratePrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, selectCurrentPrint, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterId, type PrinterQueue, type ScheduledPrintJob } from "../../../shared/printSchedule";
+import { calculateQueue, createSchedule, defaultStartAtForNewJob, formatDuration, formatDurationInput, formatElapsedDuration, getQueueProgress, migratePrintSchedule, moveJob, parseDuration, SCHEDULE_STORAGE_KEY, toLocalDateTime, type PrintJob, type PrintSchedule as Schedule, type PrinterId, type PrinterQueue, type ScheduledPrintJob } from "../../../shared/printSchedule";
 
 const SCHEDULE_COLUMN_NAMES = ["Ordem", "Nome do produto", "Duração", "Início", "Término", "Observação", "Ações"];
 
@@ -47,20 +47,6 @@ function formatWeekdayTime(timestamp: number): string {
   const weekday = date.toLocaleDateString("pt-BR", { weekday: "long" }).replace("-feira", "");
   const capitalizedWeekday = weekday.charAt(0).toLocaleUpperCase("pt-BR") + weekday.slice(1);
   return `${capitalizedWeekday} · ${date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`;
-}
-
-type QueueWithSchedule = PrinterQueue & { scheduled: ScheduledPrintJob[] };
-
-function getQueueProgress(queue: QueueWithSchedule, now: number) {
-  const currentPrint = selectCurrentPrint(queue, queue.scheduled, now);
-  const nextPrint = currentPrint ? null : queue.scheduled.filter(job => job.startAt > now).sort((first, second) => first.startAt - second.startAt)[0] ?? null;
-  const currentRemainingMs = currentPrint ? currentPrint.endAt - now : null;
-  const progressPercent = currentPrint ? Math.max(0, Math.min(100, ((now - currentPrint.startAt) / (currentPrint.endAt - currentPrint.startAt)) * 100)) : 0;
-  const countdownLabel = currentPrint
-    ? currentRemainingMs! > 0 ? `Faltam ${formatRemainingTime(currentRemainingMs!)}` : "Previsão ultrapassada"
-    : nextPrint ? `Começa em ${formatRemainingTime(nextPrint.startAt - now)}` : queue.jobs.length ? "Fila finalizada" : "Sem impressões planejadas";
-  const queueState: "active" | "upcoming" | "finished" | "empty" = currentPrint ? "active" : nextPrint ? "upcoming" : queue.jobs.length ? "finished" : "empty";
-  return { currentPrint, nextPrint, currentRemainingMs, progressPercent, countdownLabel, queueState };
 }
 
 function downloadFile(content: string, filename: string, type: string) {
@@ -312,12 +298,12 @@ export default function PrintSchedule() {
     <div id="schedule-visualization" className="schedule-visualization">
       {showStatusDashboard ? <section className="schedule-mini-dashboard" role="group" aria-label="Status das impressoras">
         {computed.map(queue => {
-          const progress = getQueueProgress(queue, clockNow);
+          const progress = getQueueProgress(queue, queue.scheduled, clockNow);
           const tableTheme = tableThemes[queue.printerId] ?? siteTheme;
-          const lastCompletedPrint = progress.queueState === "finished" ? queue.scheduled.reduce<ScheduledPrintJob | null>((latest, job) => !latest || job.endAt > latest.endAt ? job : latest, null) : null;
-          const dashboardPrint = progress.currentPrint ?? progress.nextPrint ?? lastCompletedPrint;
-          const isPrintComplete = progress.queueState === "finished" && !!lastCompletedPrint;
-          const progressPercent = progress.currentPrint ? Math.round(progress.progressPercent) : progress.nextPrint ? 0 : lastCompletedPrint ? 100 : 0;
+          const lastCompletedPrint = progress.lastCompletedPrint;
+          const dashboardPrint = progress.currentPrint ?? progress.unmarkedCurrentPrint ?? progress.nextPrint ?? (progress.queueComplete ? lastCompletedPrint : null);
+          const isPrintComplete = progress.queueComplete && !!lastCompletedPrint;
+          const progressPercent = progress.currentPrint || progress.unmarkedCurrentPrint ? Math.round(progress.progressPercent) : progress.nextPrint ? 0 : progress.queueComplete && lastCompletedPrint ? 100 : 0;
           return <div className={`schedule-mini-card schedule-queue-${queue.printerId}`} data-printer={queue.printerId} data-table-theme={tableTheme} data-queue-state={progress.queueState} key={queue.printerId}>
             <strong className="schedule-mini-card-name">{queue.name}</strong>
             {dashboardPrint && <div className="schedule-mini-print-info">
@@ -334,7 +320,7 @@ export default function PrintSchedule() {
       const disabled = !!initial.error && !!storageError;
       const printerId: PrinterId = queue.printerId;
       const tableTheme = tableThemes[printerId] ?? siteTheme;
-      const { currentPrint, nextPrint, currentRemainingMs, progressPercent, countdownLabel, queueState } = getQueueProgress(queue, clockNow);
+      const { currentPrint, unmarkedCurrentPrint, nextPrint, currentRemainingMs, progressPercent, countdownLabel, queueState, queueComplete } = getQueueProgress(queue, queue.scheduled, clockNow);
       return <section className={`schedule-queue schedule-queue-${queue.printerId}`} data-table-theme={tableTheme} data-queue-state={queueState} key={queue.printerId} aria-label={`Fila de impressão ${queue.name}`}>
         <div className="schedule-queue-heading"><div className="schedule-machine"><div className={`printer-mark printer-mark-${queue.printerId === "a1-rosa" ? "pink" : queue.printerId === "p1s" ? "violet" : "blue"}`}><Printer size={20} /></div><div><h3>{queue.name} <span>{queue.jobs.length} na fila</span></h3><p>Bambu Lab {queue.name} <span>·</span> {formatDuration(total, true)} de produção</p></div></div><div className="schedule-queue-actions"><button type="button" className="theme-toggle schedule-table-theme-toggle" onClick={() => setTableThemes(current => ({ ...current, [printerId]: tableTheme === "dark" ? "light" : "dark" }))} aria-label={`Ativar tema ${tableTheme === "dark" ? "claro" : "escuro"} na planilha ${queue.name}`} title={`Mudar somente esta planilha para tema ${tableTheme === "dark" ? "claro" : "escuro"}`}>{tableTheme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button><button className="secondary-button" disabled={disabled} onClick={() => openAdd(queue.printerId)}><Plus size={14} /> Adicionar impressão</button></div></div>
         <div className="schedule-start-panel">
@@ -342,13 +328,13 @@ export default function PrintSchedule() {
             <div className="schedule-current-heading">
               <Clock3 size={18} aria-hidden="true" />
               <div>
-                <strong>{currentPrint ? "Impressão atual" : nextPrint ? "Próxima impressão" : "Nenhuma impressão em andamento"}</strong>
-                <small>{currentPrint?.productName ?? nextPrint?.productName ?? (queue.jobs.length ? "Fila finalizada" : "Fila vazia")}</small>
+                <strong>{currentPrint ? "Impressão atual" : unmarkedCurrentPrint ? "Impressão atual desmarcada" : nextPrint ? "Próxima impressão" : "Nenhuma impressão em andamento"}</strong>
+                <small>{currentPrint?.productName ?? unmarkedCurrentPrint?.productName ?? nextPrint?.productName ?? (queueComplete ? "Fila finalizada" : queue.jobs.length ? "Aguardando início" : "Fila vazia")}</small>
               </div>
               {queue.currentJobId !== undefined && <button type="button" className="schedule-current-auto" onClick={() => resumeAutomaticCurrentPrint(queue.printerId)} title="Voltar a identificar automaticamente pelo horário">Automático</button>}
             </div>
             <div className="schedule-progress-line">
-              <div className="schedule-progress-track" role="progressbar" aria-label={`Progresso de ${currentPrint?.productName ?? nextPrint?.productName ?? `fila ${queue.name}`}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPercent)} aria-valuetext={countdownLabel}><span style={{ width: `${progressPercent}%` }} /></div>
+              <div className="schedule-progress-track" role="progressbar" aria-label={`Progresso de ${currentPrint?.productName ?? unmarkedCurrentPrint?.productName ?? nextPrint?.productName ?? `fila ${queue.name}`}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPercent)} aria-valuetext={countdownLabel}><span style={{ width: `${progressPercent}%` }} /></div>
               <strong className={currentPrint && currentRemainingMs! <= 0 ? "is-overdue" : ""}>{countdownLabel}</strong>
             </div>
           </div>

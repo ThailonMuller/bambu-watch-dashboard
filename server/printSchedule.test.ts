@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateQueue, createSchedule, defaultStartAtForNewJob, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, HOUR_MS, isPrintSchedule, migratePrintSchedule, moveJob, parseDuration, selectCurrentPrint, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
+import { calculateQueue, createSchedule, defaultStartAtForNewJob, formatDuration, formatDurationInput, formatElapsedDuration, formatRemainingTime, getQueueProgress, HOUR_MS, isPrintSchedule, migratePrintSchedule, moveJob, parseDuration, selectCurrentPrint, toLocalDateTime, type PrintJob } from "../shared/printSchedule";
 
 const job = (id: string, durationMinutes: number): PrintJob => ({ id, productName: `Produto ${id}`, durationMinutes, notes: "PLA rosa" });
 const base = Date.UTC(2026, 10, 23, 11);
@@ -153,6 +153,63 @@ describe("independent print schedules", () => {
     expect(selectCurrentPrint({ currentJobId: "third" }, scheduled, base)?.id).toBe("third");
     expect(selectCurrentPrint({ currentJobId: null }, scheduled, base)).toBeNull();
     expect(selectCurrentPrint({}, scheduled, base)?.id).toBe("first");
+  });
+
+  it("keeps a scheduled in-progress print active when it is manually unmarked", () => {
+    const queue = { ...fixture().queues[0], jobs: [{ ...job("active", 120), startAt: base }], currentJobId: null };
+    const progress = getQueueProgress(queue, calculateQueue(queue), base + 30 * 60_000);
+    expect(progress.currentPrint).toBeNull();
+    expect(progress.unmarkedCurrentPrint?.id).toBe("active");
+    expect(progress.progressPercent).toBe(25);
+    expect(progress.countdownLabel).toContain("Atual desmarcada");
+    expect(progress.queueState).toBe("active");
+    expect(progress.queueComplete).toBe(false);
+    expect(progress.lastCompletedPrint).toBeNull();
+  });
+
+  it("selects only prints whose end time has passed and finishes only after every print ends", () => {
+    const queue = { ...fixture().queues[0], jobs: [
+      { ...job("done", 60), startAt: base },
+      { ...job("active", 120), startAt: base + 90 * 60_000 },
+    ], currentJobId: null };
+    const scheduled = calculateQueue(queue);
+    const progress = getQueueProgress(queue, scheduled, base + 120 * 60_000);
+    expect(progress.lastCompletedPrint?.id).toBe("done");
+    expect(progress.unmarkedCurrentPrint?.id).toBe("active");
+    expect(progress.queueComplete).toBe(false);
+    expect(progress.queueState).toBe("active");
+
+    const finished = getQueueProgress(queue, scheduled, scheduled[1].endAt);
+    expect(finished.queueComplete).toBe(true);
+    expect(finished.queueState).toBe("finished");
+    expect(finished.lastCompletedPrint?.id).toBe("active");
+  });
+
+  it("reports a future print as upcoming and an empty queue as empty", () => {
+    const queue = { ...fixture().queues[0], jobs: [{ ...job("future", 30), startAt: base + HOUR_MS }], currentJobId: null };
+    const upcoming = getQueueProgress(queue, calculateQueue(queue), base);
+    expect(upcoming.nextPrint?.id).toBe("future");
+    expect(upcoming.queueState).toBe("upcoming");
+    expect(upcoming.queueComplete).toBe(false);
+
+    const emptyQueue = { ...queue, jobs: [] };
+    const empty = getQueueProgress(emptyQueue, [], base);
+    expect(empty.queueState).toBe("empty");
+    expect(empty.queueComplete).toBe(false);
+  });
+
+  it("does not mark a manually selected, overdue print as completed", () => {
+    const queue = { ...fixture().queues[0], jobs: [{ ...job("manual-overdue", 60), startAt: base }], currentJobId: "manual-overdue" };
+    const scheduled = calculateQueue(queue);
+    const selected = getQueueProgress(queue, scheduled, base + 90 * 60_000);
+    expect(selected.currentPrint?.id).toBe("manual-overdue");
+    expect(selected.countdownLabel).toBe("Previsão ultrapassada");
+    expect(selected.queueComplete).toBe(false);
+    expect(selected.queueState).toBe("active");
+
+    const automatic = getQueueProgress({ currentJobId: undefined }, scheduled, base + 90 * 60_000);
+    expect(automatic.queueComplete).toBe(true);
+    expect(automatic.queueState).toBe("finished");
   });
 
   it("moves a manually selected current job with it to another printer", () => {

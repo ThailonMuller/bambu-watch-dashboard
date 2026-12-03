@@ -214,12 +214,14 @@ describe("print schedule layout and controls", () => {
     expect(dashboard).toContain('className="schedule-mini-progress-track" role="progressbar"');
     expect(dashboard).toContain("data-printer={queue.printerId}");
     expect(dashboard).toContain("data-table-theme={tableTheme}");
-    expect(dashboard).toContain('const lastCompletedPrint = progress.queueState === "finished" ? queue.scheduled.reduce<ScheduledPrintJob | null>');
-    expect(dashboard).toContain("const dashboardPrint = progress.currentPrint ?? progress.nextPrint ?? lastCompletedPrint");
-    expect(dashboard).toContain('const isPrintComplete = progress.queueState === "finished" && !!lastCompletedPrint;');
+    expect(dashboard).toContain("const progress = getQueueProgress(queue, queue.scheduled, clockNow);");
+    expect(dashboard).toContain("const lastCompletedPrint = progress.lastCompletedPrint;");
+    expect(dashboard).toContain("const dashboardPrint = progress.currentPrint ?? progress.unmarkedCurrentPrint ?? progress.nextPrint ?? (progress.queueComplete ? lastCompletedPrint : null);");
+    expect(dashboard).toContain("const isPrintComplete = progress.queueComplete && !!lastCompletedPrint;");
+    expect(dashboard).toContain("progress.unmarkedCurrentPrint");
     expect(dashboard).toContain('isPrintComplete && <span className="schedule-mini-completed-badge"><CheckCircle2 size={13} aria-hidden="true" /> Impressão concluída');
     expect(dashboard).not.toContain("printStateLabel");
-    expect(dashboard).toContain('const progressPercent = progress.currentPrint ? Math.round(progress.progressPercent) : progress.nextPrint ? 0 : lastCompletedPrint ? 100 : 0;');
+    expect(dashboard).toContain("const progressPercent = progress.currentPrint || progress.unmarkedCurrentPrint ? Math.round(progress.progressPercent) : progress.nextPrint ? 0 : progress.queueComplete && lastCompletedPrint ? 100 : 0;");
     expect(dashboard).not.toContain("Impressão atual");
     expect(dashboard).not.toContain("schedule-mini-print-state");
     expect(dashboard).toContain('className="schedule-mini-print-title" title={dashboardPrint.productName}>{dashboardPrint.productName}');
@@ -287,7 +289,7 @@ describe("print schedule layout and controls", () => {
     expect(schedule).toContain("const startAt = form.id ? new Date(form.startAt).getTime() : defaultStartAtForNewJob(queue, Date.now())");
     expect(schedule).toContain("O início é independente; o término é calculado pela duração.");
     expect(schedule).toContain("Horários individuais por impressão");
-    expect(schedule).toContain("const nextPrint = currentPrint ? null : queue.scheduled.filter(job => job.startAt > now).sort((first, second) => first.startAt - second.startAt)[0] ?? null");
+    expect(schedule).toContain("getQueueProgress(queue, queue.scheduled, clockNow)");
     expect(schedule).toContain("Math.max(...queue.scheduled.map(job => job.endAt))");
     expect(schedule).not.toContain("Cada término dá início à próxima impressão");
     expect(schedule).toContain("Salvar alterações");
@@ -327,7 +329,7 @@ describe("print schedule layout and controls", () => {
     expect(schedule).not.toContain("document.documentElement.classList");
     expect(schedule).toContain("data-printer={item.id}");
     expect(schedule).toContain("data-queue-state={queueState}");
-    expect(schedule).toContain("const queueState: \"active\" | \"upcoming\" | \"finished\" | \"empty\"");
+    expect(schedule).toContain("getQueueProgress(queue, queue.scheduled, clockNow)");
     expect(cssRule(".schedule-table th")).toContain("font-weight:800");
     expect(cssRule(".schedule-table th")).toContain("color:var(--schedule-header-text)");
     expect(cssRule(".schedule-table th")).toContain("background:var(--schedule-header)");

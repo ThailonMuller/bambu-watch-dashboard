@@ -97,6 +97,27 @@ export function formatRemainingTime(remainingMilliseconds: number): string {
   return `${seconds} s`;
 }
 
+export type PrintQueueState = "active" | "upcoming" | "finished" | "empty";
+
+/** Computes display progress without treating a manually unselected live interval as a completed print. */
+export function getQueueProgress(queue: Pick<PrinterQueue, "currentJobId">, scheduled: ScheduledPrintJob[], now = Date.now()) {
+  const currentPrint = selectCurrentPrint(queue, scheduled, now);
+  const scheduledCurrentPrint = queue.currentJobId === null ? selectCurrentPrint({}, scheduled, now) : null;
+  const progressPrint = currentPrint ?? scheduledCurrentPrint;
+  const nextPrint = progressPrint ? null : scheduled.filter(job => job.startAt > now).sort((first, second) => first.startAt - second.startAt)[0] ?? null;
+  const lastCompletedPrint = scheduled.reduce<ScheduledPrintJob | null>((latest, job) => job.endAt <= now && (!latest || job.endAt > latest.endAt) ? job : latest, null);
+  const queueComplete = scheduled.length > 0 && !currentPrint && scheduled.every(job => job.endAt <= now);
+  const currentRemainingMs = progressPrint ? progressPrint.endAt - now : null;
+  const progressPercent = progressPrint ? Math.max(0, Math.min(100, ((now - progressPrint.startAt) / (progressPrint.endAt - progressPrint.startAt)) * 100)) : 0;
+  const countdownLabel = currentPrint
+    ? currentRemainingMs! > 0 ? `Faltam ${formatRemainingTime(currentRemainingMs!)}` : "Previsão ultrapassada"
+    : scheduledCurrentPrint ? `Atual desmarcada · faltam ${formatRemainingTime(currentRemainingMs!)}`
+      : nextPrint ? `Começa em ${formatRemainingTime(nextPrint.startAt - now)}`
+        : queueComplete ? "Fila finalizada" : scheduled.length ? "Aguardando início" : "Sem impressões planejadas";
+  const queueState: PrintQueueState = progressPrint ? "active" : nextPrint ? "upcoming" : queueComplete ? "finished" : scheduled.length ? "upcoming" : "empty";
+  return { currentPrint, unmarkedCurrentPrint: scheduledCurrentPrint, nextPrint, currentRemainingMs, progressPercent, countdownLabel, queueState, lastCompletedPrint, queueComplete };
+}
+
 export function moveJob(schedule: PrintSchedule, jobId: string, targetPrinterId: string, position: number): PrintSchedule {
   const source = schedule.queues.find(queue => queue.jobs.some(item => item.id === jobId));
   const job = source?.jobs.find(item => item.id === jobId);
